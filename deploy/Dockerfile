@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
-FROM oven/bun:1.3.14-slim AS frontend-builder
+FROM node:22-bookworm-slim AS frontend-builder
+COPY --from=oven/bun:1.3.14-slim /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
 COPY package.json bun.lock index.html vite.config.js tsconfig.json ./
 COPY src ./src
