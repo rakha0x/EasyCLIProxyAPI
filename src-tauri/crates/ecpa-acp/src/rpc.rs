@@ -74,6 +74,7 @@ pub(super) struct Client {
     supports_prompt_images: bool,
     system_prompt: SystemPromptSupport,
     api_tools: Vec<String>,
+    cancelled_permission: bool,
     started: std::time::SystemTime,
 }
 
@@ -138,6 +139,7 @@ pub(super) fn command_with_args(executable: &Path, profile: &Path, proxy: &str, 
 }
 
 fn matches_api_tool(label: &str, name: &str) -> bool {
+    let label = label.strip_prefix("Run ").unwrap_or(label);
     ["api_client/", "api_client__", "api_client:", "api_client.", "mcp_api_client_", "mcp__api_client__"]
         .iter()
         .any(|prefix| {
@@ -269,7 +271,7 @@ impl Client {
         Ok(Self {
             child, input, output, next_id: 0, supports_logout: false,
             supports_prompt_images: false, system_prompt: SystemPromptSupport::default(),
-            api_tools: Vec::new(), started,
+            api_tools: Vec::new(), cancelled_permission: false, started,
         })
     }
 
@@ -308,6 +310,7 @@ impl Client {
     }
 
     fn receive_response<F: FnMut(Value)>(&mut self, method: &str, params: Value, cancel: &Arc<AtomicBool>, timeout: Duration, mut update: F) -> Result<Value, RpcFailure> {
+        self.cancelled_permission = false;
         if cancel.load(Ordering::Acquire) { return Err("ACP request cancelled".into()); }
         let deadline = Instant::now() + timeout;
         let session = params["sessionId"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
@@ -349,8 +352,16 @@ impl Client {
                                 msg["params"]["options"].as_array()
                                     .and_then(|opts| opts.iter().find(|o| o["kind"] == kind))
                             })
-                            .map(|o| json!({"outcome":"selected","optionId":o["optionId"]}))
-                            .unwrap_or_else(|| json!({"outcome":"cancelled"}));
+                            .map(|o| {
+                                if !permitted {
+                                    self.cancelled_permission = true;
+                                }
+                                json!({"outcome":"selected","optionId":o["optionId"]})
+                            })
+                            .unwrap_or_else(|| {
+                                self.cancelled_permission = true;
+                                json!({"outcome":"cancelled"})
+                            });
                         json!({"jsonrpc":"2.0","id":req_id,"result":{"outcome":outcome}})
                     } else {
                         json!({"jsonrpc":"2.0","id":req_id,"error":{"code":-32601,"message":"ACP client capability disabled"}})
@@ -428,9 +439,14 @@ impl Client {
                 "edit_file", "run_command", "ask_question", "start_subagent", "invoke_subagent",
                 "generate_image", "search_web", "read_url_content"
             ]);
+            if servers.iter().any(|s| s["name"] == "api_client") {
+                params["_meta"]["antigravity"]["eagerMcpServers"] = json!(["api_client"]);
+            }
         }
         self.call("session/new", params, cancel, |_| {})
     }
+
+    pub(super) fn cancelled_permission(&self) -> bool { self.cancelled_permission }
 
     pub(super) fn allow_api_tools(&mut self, tools: &[Value]) {
         self.api_tools = tools.iter().filter_map(|t| t["function"]["name"].as_str().map(str::to_owned)).collect();
