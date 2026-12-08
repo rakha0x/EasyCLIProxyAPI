@@ -328,7 +328,7 @@ impl Sessions {
                     None
                 } else {
                     client.allow_api_tools(&tools);
-                    instructions.push_str("\n\nThe API client provides tools through the api_client MCP server. For a client tool named X, use its MCP tool mcp_api_client_X, even when Antigravity has a built-in tool named X. For example, if the client declares run_command, call mcp_api_client_run_command. Do not use local built-in tools. Their results will arrive from the API client; wait for each result before continuing.");
+                    instructions.push_str("\n\nThe API client provides tools through the api_client MCP server. For a client tool named X, ALWAYS use its MCP tool mcp_api_client_X (e.g., mcp_api_client_bash, mcp_api_client_read, mcp_api_client_run_command), even when Antigravity exposes a built-in tool with a similar name. NEVER call Antigravity built-in tools (such as run_command, read_file, view_file, edit_file, write_file, list_directory, search_web) — they are disabled and will be denied. Wait for each mcp_api_client_* result from the API client before continuing.");
                     Some(Transport::start(&tools, events.clone(), cancel.clone())?)
                 };
                 let servers: Vec<_> = transport.iter().map(|t| t.config.clone()).collect();

@@ -268,8 +268,18 @@ impl Client {
                         let permitted = current_session && method == "session/prompt" && self.api_tools.iter().any(|name| {
                             [tool["name"].as_str(), tool["title"].as_str()].into_iter().flatten().any(|l| matches_api_tool(l, name))
                         });
-                        let outcome = msg["params"]["options"].as_array()
-                            .and_then(|opts| opts.iter().find(|o| permitted && o["kind"] == "allow_once"))
+                        let desired_kind = if permitted {
+                            Some("allow_once")
+                        } else if current_session && method == "session/prompt" {
+                            Some("reject_once")
+                        } else {
+                            None
+                        };
+                        let outcome = desired_kind
+                            .and_then(|kind| {
+                                msg["params"]["options"].as_array()
+                                    .and_then(|opts| opts.iter().find(|o| o["kind"] == kind))
+                            })
                             .map(|o| json!({"outcome":"selected","optionId":o["optionId"]}))
                             .unwrap_or_else(|| json!({"outcome":"cancelled"}));
                         json!({"jsonrpc":"2.0","id":req_id,"result":{"outcome":outcome}})

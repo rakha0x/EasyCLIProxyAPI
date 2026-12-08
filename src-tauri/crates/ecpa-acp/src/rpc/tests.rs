@@ -146,6 +146,29 @@ fn unresponsive_server_helper() {
         std::io::stdout().flush().unwrap();
         return;
     }
+    if mode == "permission-reject" {
+        let prompt: Value = serde_json::from_str(&request).unwrap();
+        let cases = [
+            (json!("test"), json!({"name":"run_command"}), json!([{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}])),
+            (json!("test"), json!({"name":"run_command"}), json!([{"optionId":"allow","kind":"allow_once"}])),
+            (json!("test"), json!({"name":"mcp_api_client_bash"}), json!([{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}])),
+            (json!("other"), json!({"name":"run_command"}), json!([{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}])),
+        ];
+        let mut outcomes = Vec::new();
+        for (index, (session, tool, options)) in cases.into_iter().enumerate() {
+            let id = format!("reject-{index}");
+            println!("{}", json!({"jsonrpc":"2.0","id":id,"method":"session/request_permission","params":{"sessionId":session,"toolCall":tool,"options":options}}));
+            std::io::stdout().flush().unwrap();
+            let mut reply = String::new();
+            std::io::stdin().read_line(&mut reply).unwrap();
+            let reply: Value = serde_json::from_str(&reply).unwrap();
+            assert_eq!(reply["id"], id);
+            outcomes.push(reply["result"]["outcome"].clone());
+        }
+        println!("{}", json!({"jsonrpc":"2.0","id":prompt["id"],"result":outcomes}));
+        std::io::stdout().flush().unwrap();
+        return;
+    }
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(15) {
         if mode == "updates" {
@@ -176,6 +199,21 @@ fn only_the_active_prompt_can_request_its_declared_tool() {
         .call_with_timeout("session/prompt", json!({"sessionId":"test"}), &Arc::new(AtomicBool::new(false)), Duration::from_secs(3), |_| {})
         .unwrap();
     assert_eq!(outcomes, json!([{"outcome":"cancelled"},{"outcome":"cancelled"},{"outcome":"selected","optionId":"once"}]));
+}
+
+#[test]
+fn disallowed_tool_in_active_prompt_selects_reject_once_instead_of_cancelling() {
+    let mut client = unresponsive_client("permission-reject");
+    client.allow_api_tools(&[json!({"function":{"name":"bash"}})]);
+    let outcomes = client
+        .call_with_timeout("session/prompt", json!({"sessionId":"test"}), &Arc::new(AtomicBool::new(false)), Duration::from_secs(3), |_| {})
+        .unwrap();
+    assert_eq!(outcomes, json!([
+        {"outcome":"selected","optionId":"deny"},
+        {"outcome":"cancelled"},
+        {"outcome":"selected","optionId":"allow"},
+        {"outcome":"cancelled"}
+    ]));
 }
 
 #[test]
