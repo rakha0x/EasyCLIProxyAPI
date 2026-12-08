@@ -260,6 +260,20 @@ fn cancellation_interrupts_wait_and_reaps_child() {
 }
 
 #[test]
+fn bridge_agent_file_and_flag_are_configured_for_acp_sessions() {
+    let root = ecpa_core::unique_test_temp_path("acp-bridge-agent");
+    ensure_bridge_agent(&root).unwrap();
+    let agent_md = std::fs::read_to_string(root.join(".gemini/config/agents/ecpa-bridge/agent.md")).unwrap();
+    assert!(agent_md.contains("disabledTools:") && agent_md.contains("- run_command"));
+
+    let cmd = command(Path::new("agy"), &root, "").unwrap();
+    let args: Vec<_> = cmd.get_args().collect();
+    assert!(args.windows(2).any(|w| w == [std::ffi::OsStr::new("--agent"), std::ffi::OsStr::new("ecpa-bridge")]));
+
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn pre_cancelled_request_is_not_sent() {
     let mut client = unresponsive_client("silent");
     let error = client.call("initialize", json!({}), &Arc::new(AtomicBool::new(true)), |_| {}).unwrap_err();

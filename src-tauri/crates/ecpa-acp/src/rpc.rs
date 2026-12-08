@@ -97,6 +97,7 @@ pub(super) fn command_with_args(executable: &Path, profile: &Path, proxy: &str, 
     };
     let mut args = vec![std::ffi::OsString::from("acp")];
     if extra.is_empty() {
+        args.extend(["--agent", BRIDGE_AGENT_NAME].map(std::ffi::OsString::from));
         args.extend(["--gemini-dir".into(), profile.join(".gemini").into_os_string()]);
         args.extend(["--app-data-dir", "antigravity-cli", "--disable-telemetry", "--include-default-customizations=false"].map(std::ffi::OsString::from));
     }
@@ -142,6 +143,43 @@ fn matches_api_tool(label: &str, name: &str) -> bool {
         .any(|prefix| label.strip_prefix(prefix) == Some(name))
 }
 
+const BRIDGE_AGENT_NAME: &str = "ecpa-bridge";
+const BRIDGE_AGENT_MD: &str = r#"---
+name: ecpa-bridge
+description: API bridge agent with built-in tools disabled so only client MCP tools are used.
+mainAgent: true
+subagent: false
+disabledTools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+  - manage_task
+  - search_web
+  - ask_question
+  - update_steps
+  - define_subagent
+  - invoke_subagent
+  - manage_subagents
+  - send_message
+  - schedule
+  - run_workflow
+  - swarm
+  - generate_image
+---
+You are a helpful assistant operating via an API bridge. Use only the MCP tools provided by the api_client server.
+"#;
+
+pub(super) fn ensure_bridge_agent(profile: &Path) -> Result<(), String> {
+    let dir = profile.join(".gemini/config/agents").join(BRIDGE_AGENT_NAME);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("agent.md");
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(BRIDGE_AGENT_MD) {
+        std::fs::write(&path, BRIDGE_AGENT_MD).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 impl Client {
     pub(super) fn account_email(&self, profile: &Path) -> Option<String> {
         let dir = profile.join(".gemini/antigravity-cli/log");
@@ -171,6 +209,7 @@ impl Client {
 
     pub(super) fn spawn(executable: &Path, profile: &Path, proxy: &str) -> Result<Self, String> {
         std::fs::create_dir_all(profile.join("workspace")).map_err(|e| e.to_string())?;
+        ensure_bridge_agent(profile)?;
         Self::spawn_command(command(executable, profile, proxy)?)
     }
 
