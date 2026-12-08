@@ -20,6 +20,7 @@ Sync `upstream/main` (`router-for-me/EasyCLIProxyAPI`) into this fork's `main` b
    - Run `git merge upstream/main --no-edit`.
 
 3. **Resolve Conflicts (Preserve Fork Invariants)**
+   - Before resolving any conflict, run `git log upstream/main..HEAD --oneline` (excluding merge commits) to see all fork-specific commits—including any added after this skill was written—so none of them are accidentally overwritten.
    - If conflicts occur, resolve them by keeping **both** upstream fixes and the fork invariants listed below:
      - **`Dockerfile`**: preserve fork's Node 22 base image and custom theme/build adjustments.
      - **`src-tauri/crates/ecpa-acp/src/rpc.rs`**:
