@@ -21,8 +21,9 @@ RUN cargo build --manifest-path src-tauri/Cargo.toml -p ecpa-web --release \
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tzdata \
- && rm -rf /var/lib/apt/lists/* \
+ && apt-get install -y --no-install-recommends ca-certificates tzdata curl \
+ && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin \
+ && rm -rf /var/lib/apt/lists/* /root/.cache \
  && useradd --system --home-dir /data --shell /usr/sbin/nologin ecpa \
  && mkdir -p /opt/ecpa /data \
  && chown -R ecpa:ecpa /opt/ecpa /data
