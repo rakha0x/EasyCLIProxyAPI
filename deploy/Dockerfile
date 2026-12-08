@@ -4,6 +4,7 @@ FROM oven/bun:1.3.14-slim AS frontend-builder
 WORKDIR /app
 COPY package.json bun.lock index.html vite.config.js tsconfig.json ./
 COPY src ./src
+COPY docs/themes/custom-theme.example.json ./docs/themes/custom-theme.example.json
 RUN bun install --frozen-lockfile && bun run build
 
 FROM rust:1.97-bookworm AS rust-builder
