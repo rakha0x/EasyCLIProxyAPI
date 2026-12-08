@@ -138,9 +138,35 @@ pub(super) fn command_with_args(executable: &Path, profile: &Path, proxy: &str, 
 }
 
 fn matches_api_tool(label: &str, name: &str) -> bool {
-    ["api_client/", "api_client__", "mcp_api_client_", "mcp__api_client__"]
+    ["api_client/", "api_client__", "api_client:", "api_client.", "mcp_api_client_", "mcp__api_client__"]
         .iter()
-        .any(|prefix| label.strip_prefix(prefix) == Some(name))
+        .any(|prefix| {
+            label.strip_prefix(prefix)
+                .and_then(|rest| rest.strip_prefix(name))
+                .is_some_and(|tail| tail.is_empty() || tail.starts_with([' ', ':', '(', '[', '{', '-', '/', '\t']))
+        })
+}
+
+fn matches_api_tool_call(tool: &Value, api_tools: &[String]) -> bool {
+    if api_tools.iter().any(|name| {
+        [tool["name"].as_str(), tool["title"].as_str()].into_iter().flatten().any(|l| matches_api_tool(l, name))
+    }) {
+        return true;
+    }
+    let is_mcp_wrapper = tool["name"].as_str() == Some("call_mcp_tool")
+        || tool["title"].as_str().is_some_and(|t| t.starts_with("call_mcp_tool"));
+    if is_mcp_wrapper {
+        for input in [&tool["args"], &tool["rawInput"]] {
+            let server = ["ServerName", "serverName", "server_name", "server"]
+                .iter().find_map(|k| input[k].as_str());
+            let name = ["ToolName", "toolName", "tool_name", "tool"]
+                .iter().find_map(|k| input[k].as_str());
+            if server == Some("api_client") && name.is_some_and(|n| api_tools.iter().any(|t| t == n)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 const BRIDGE_AGENT_NAME: &str = "ecpa-bridge";
@@ -304,9 +330,13 @@ impl Client {
                 if let Some(req_id) = msg.get("id") {
                     let reply = if msg["method"] == "session/request_permission" {
                         let tool = &msg["params"]["toolCall"];
-                        let permitted = current_session && method == "session/prompt" && self.api_tools.iter().any(|name| {
-                            [tool["name"].as_str(), tool["title"].as_str()].into_iter().flatten().any(|l| matches_api_tool(l, name))
-                        });
+                        let permitted = current_session && method == "session/prompt" && matches_api_tool_call(tool, &self.api_tools);
+                        eprintln!(
+                            "ACP permission: permitted={permitted} session_match={current_session} name={:?} title={:?} kind={:?}",
+                            tool["name"].as_str(),
+                            tool["title"].as_str(),
+                            tool["kind"].as_str()
+                        );
                         let desired_kind = if permitted {
                             Some("allow_once")
                         } else if current_session && method == "session/prompt" {

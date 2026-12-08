@@ -260,6 +260,32 @@ fn cancellation_interrupts_wait_and_reaps_child() {
 }
 
 #[test]
+fn matches_api_tool_call_handles_prefixes_arguments_and_mcp_wrapper() {
+    let api_tools = vec!["bash".to_string()];
+    for label in [
+        "mcp_api_client_bash",
+        "api_client/bash",
+        "api_client:bash",
+        "mcp_api_client_bash (echo hi)",
+        "api_client/bash: ls",
+    ] {
+        assert!(matches_api_tool_call(&json!({"name": label}), &api_tools), "expected match for {label}");
+        assert!(matches_api_tool_call(&json!({"title": label}), &api_tools), "expected title match for {label}");
+    }
+    assert!(matches_api_tool_call(&json!({
+        "name": "call_mcp_tool",
+        "args": {"ServerName": "api_client", "ToolName": "bash"}
+    }), &api_tools));
+    assert!(!matches_api_tool_call(&json!({
+        "name": "call_mcp_tool",
+        "args": {"ServerName": "other", "ToolName": "bash"}
+    }), &api_tools));
+    for disallowed in ["run_command", "read_file", "mcp_api_client_bash_extra"] {
+        assert!(!matches_api_tool_call(&json!({"name": disallowed}), &api_tools), "unexpected match for {disallowed}");
+    }
+}
+
+#[test]
 fn bridge_agent_file_and_flag_are_configured_for_acp_sessions() {
     let root = ecpa_core::unique_test_temp_path("acp-bridge-agent");
     ensure_bridge_agent(&root).unwrap();
