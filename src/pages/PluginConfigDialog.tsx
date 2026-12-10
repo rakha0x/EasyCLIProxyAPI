@@ -10,8 +10,8 @@ import { pluginConfigText, type PluginConfigMessage } from '../i18n/pluginConfig
 import { buildPluginConfigDraft, buildPluginConfigPatch, normalizePluginConfigFieldType, type PluginConfigDraft, type PluginDraftValue } from '../services/pluginConfigDraft';
 import { ModelComboComposer, isComboPlugin } from '../components/combo/ModelComboComposer';
 import { candidatesFromApiKeys, candidatesFromCredentials, mergeCandidates, type ProviderModelCandidate } from '../services/modelCombos';
-import { managementApi, readString } from '../services/managementApi';
-import { normalizeOAuthProvider } from '../services/authFiles';
+import { isRecord, managementApi, readString } from '../services/managementApi';
+import { isOAuthCredentialFile, normalizeOAuthProvider, sortAuthFilesByPriority } from '../services/authFiles';
 import { oauthModelsFromPayload } from '../services/oauthModels';
 import { pluginsApi, type PluginConfigField, type PluginConfigObject, type PluginListEntry } from '../services/plugins';
 import { errorMessage } from './PluginShared';
@@ -70,12 +70,14 @@ export function PluginConfigDialog({ plugin, onClose, onSaved }: { plugin: Plugi
     void (async () => {
       try {
         const apiKeys = await managementApi.get('/config/api-keys').catch(() => ({}));
-        const fromConfig = candidatesFromApiKeys(apiKeys);
+        // Core wraps the subtree as { ok, data: {...} } in WebUI; Tauri returns it bare.
+        const subtree = isRecord(apiKeys) && 'data' in apiKeys ? (apiKeys as Record<string, unknown>).data : apiKeys;
+        const fromConfig = candidatesFromApiKeys(subtree);
         let fromCreds: ProviderModelCandidate[] = [];
         try {
           const files = managementApi.get<{ files?: Record<string, unknown>[] }>('/credentials');
           const list = (await files).files ?? [];
-          const oauthFiles = list.filter((f) => !readString(f, 'disabled') && readString(f, 'name'));
+          const oauthFiles = sortAuthFilesByPriority(list.filter(isOAuthCredentialFile)).filter((f) => !readString(f, 'disabled') && !readString(f, 'unavailable'));
           const catalogs = await Promise.all(oauthFiles.map(async (f) => {
             const name = readString(f, 'name');
             const provider = normalizeOAuthProvider(readString(f, 'provider', 'type', 'account_type'));

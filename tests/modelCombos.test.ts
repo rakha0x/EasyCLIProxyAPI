@@ -55,6 +55,22 @@ describe('model combo config', () => {
     expect(keys.get('openai-compatible-glm-pool/glm-4.7')).toBe('openai-compatible-glm-pool');
   });
 
+  it('inherits group-level models for key entries without their own models', () => {
+    const candidates = candidatesFromApiKeys({
+      meta: [{ name: 'meta-1', keys: [{ 'api-key': 'k', models: [{ name: 'muse-spark-1.3-contributor', alias: 'deepseek/deepseek-v4.1-flash' }] }] }],
+      'openai-compatibility': [
+        { name: 'agnes-ai', keys: [{ 'api-key': 'k1' }, { 'api-key': 'k2' }], models: [{ name: 'agnes-3.0-flash', alias: 'agnes/agnes-3.0-flash' }] },
+        { name: 'venice-ai', disabled: true, keys: [{ 'api-key': 'k' }], models: [{ name: 'should-be-skipped' }] },
+      ],
+    });
+    const keys = new Map(candidates.map((c) => [c.key, c.provider]));
+    expect(keys.get('meta/muse-spark-1.3-contributor')).toBe('meta');
+    expect(keys.get('meta/deepseek/deepseek-v4.1-flash')).toBe('meta');
+    expect(keys.get('openai-compatible-agnes-ai/agnes-3.0-flash')).toBe('openai-compatible-agnes-ai');
+    expect(keys.get('openai-compatible-agnes-ai/agnes/agnes-3.0-flash')).toBe('openai-compatible-agnes-ai');
+    expect([...keys.keys()].some((k) => k.includes('should-be-skipped') || k.includes('venice'))).toBe(false);
+  });
+
   it('merges credential catalogs without duplicates', () => {
     const merged = mergeCandidates([
       [{ key: 'codex/m', provider: 'codex', model: 'm', displayName: 'm', section: 's', source: 'config' }],

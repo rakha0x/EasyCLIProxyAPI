@@ -143,7 +143,6 @@ export function mergeCandidates(lists: ProviderModelCandidate[][]): ProviderMode
   return out.sort((a, b) => a.provider.localeCompare(b.provider) || a.model.localeCompare(b.model));
 }
 
-
 export function candidatesFromApiKeys(payload: unknown): ProviderModelCandidate[] {
   if (!isRecord(payload)) return [];
   const out: ProviderModelCandidate[] = [];
@@ -154,36 +153,50 @@ export function candidatesFromApiKeys(payload: unknown): ProviderModelCandidate[
     seen.add(key);
     out.push({ key, provider, model, displayName: displayName || model, section, source });
   };
+  const pushModels = (routingProvider: string, section: string, groupName: string, models: unknown) => {
+    if (!Array.isArray(models)) return;
+    for (const m of models) {
+      if (typeof m === 'string') {
+        const name = m.trim();
+        if (name) addCandidate(routingProvider, name, '', section, 'config');
+      } else if (isRecord(m)) {
+        const name = readString(m, 'name');
+        const alias = readString(m, 'alias');
+        if (name) addCandidate(routingProvider, name, readString(m, 'display-name', 'display_name', 'displayName'), section, 'config');
+        if (alias && alias.toLowerCase() !== name.toLowerCase()) {
+          addCandidate(routingProvider, alias, `${alias} (${name})${groupName ? ` · ${groupName}` : ''}`, section, 'config');
+        }
+      }
+    }
+  };
   for (const [section, groups] of Object.entries(payload)) {
     if (!Array.isArray(groups)) continue;
+    const normalized = section.replace(/-api-key$/, '');
+    const isOpenAI = normalized === 'openai-compatibility' || normalized === 'openai-compatible';
     for (const group of groups.filter(isRecord)) {
+      if (group.disabled === true) continue;
       const groupName = readString(group, 'name');
-      // Host routing provider keys: native families use the bare family name
-      // ("codex", "claude", ...); openai-compatibility groups resolve to
-      // "openai-compatible-<group-name>" (see plugins/semantic-router README).
-      const routingProvider = section === 'openai-compatibility'
+      const routingProvider = isOpenAI
         ? (groupName ? `openai-compatible-${groupName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : 'openai-compatible')
-        : section.replace(/-api-key$/, '');
-      const push = (record: Record<string, unknown>) => {
-        const models = Array.isArray(record.models) ? record.models : [];
-        for (const m of models) {
-          if (typeof m === 'string') {
-            const name = m.trim();
-            if (name) addCandidate(routingProvider, name, '', section, 'config');
-          } else if (isRecord(m)) {
-            const name = readString(m, 'name');
-            const alias = readString(m, 'alias');
-            if (name) addCandidate(routingProvider, name, readString(m, 'display-name', 'display_name', 'displayName'), section, 'config');
-            if (alias && alias.toLowerCase() !== name.toLowerCase()) {
-              addCandidate(routingProvider, alias, `${alias} (${name})${groupName ? ` · ${groupName}` : ''}`, section, 'config');
-            }
-          }
+        : normalized;
+      const groupModels = Array.isArray(group.models) ? group.models : [];
+      const keys = Array.isArray(group.keys) ? group.keys.filter(isRecord) : [];
+      if (isOpenAI) {
+        if (groupModels.length > 0) pushModels(routingProvider, section, groupName, groupModels);
+        else for (const key of keys) {
+          if (key.disabled === true) continue;
+          pushModels(routingProvider, section, groupName, key.models);
         }
-      };
-      if (Array.isArray(group.keys)) {
-        for (const key of group.keys.filter(isRecord)) push(key);
-      } else {
-        push(group);
+        continue;
+      }
+      if (keys.length === 0) {
+        pushModels(routingProvider, section, groupName, groupModels);
+        continue;
+      }
+      for (const key of keys) {
+        if (key.disabled === true) continue;
+        const keyModels = Array.isArray(key.models) && key.models.length > 0 ? key.models : groupModels;
+        pushModels(routingProvider, section, groupName, keyModels);
       }
     }
   }
