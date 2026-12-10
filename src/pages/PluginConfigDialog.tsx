@@ -8,6 +8,11 @@ import { Switch } from '../components/Switch';
 import { useI18n } from '../i18n';
 import { pluginConfigText, type PluginConfigMessage } from '../i18n/pluginConfig';
 import { buildPluginConfigDraft, buildPluginConfigPatch, normalizePluginConfigFieldType, type PluginConfigDraft, type PluginDraftValue } from '../services/pluginConfigDraft';
+import { ModelComboComposer, isComboPlugin } from '../components/combo/ModelComboComposer';
+import { candidatesFromApiKeys, candidatesFromCredentials, mergeCandidates, type ProviderModelCandidate } from '../services/modelCombos';
+import { managementApi, readString } from '../services/managementApi';
+import { normalizeOAuthProvider } from '../services/authFiles';
+import { oauthModelsFromPayload } from '../services/oauthModels';
 import { pluginsApi, type PluginConfigField, type PluginConfigObject, type PluginListEntry } from '../services/plugins';
 import { errorMessage } from './PluginShared';
 import './PluginConfigDialog.css';
@@ -28,6 +33,14 @@ export function PluginConfigDialog({ plugin, onClose, onSaved }: { plugin: Plugi
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const isCombo = isComboPlugin(plugin.id);
+  const [comboDirty, setComboDirty] = useState(false);
+  const [comboConfig, setComboConfig] = useState<unknown>(null);
+  const [comboCandidates, setComboCandidates] = useState<ProviderModelCandidate[]>([]);
+  const [comboLoading, setComboLoading] = useState(false);
+  const [comboError, setComboError] = useState('');
+  const [comboAttempt, setComboAttempt] = useState(0);
+  const comboSaveRef = useRef<(() => Promise<{ ok: boolean; error: string }>) | null>(null);
   const { askConfirmation, confirmationDialog } = useConfirmation();
   const request = useRef(0), pending = useRef(false), formRef = useRef<HTMLFormElement>(null);
   const fields = useMemo(() => plugin.configFields.filter(f => f.name !== 'enabled' && f.name !== 'priority'), [plugin.configFields]);
@@ -44,7 +57,47 @@ export function PluginConfigDialog({ plugin, onClose, onSaved }: { plugin: Plugi
     return () => { request.current += 1; };
   }, [plugin.id, plugin.enabled, fields, attempt]);
 
-  const dirty = Boolean(draft && (draft.enabledTouched || draft.priorityTouched || Object.values(draft.touchedFields).some(Boolean) || rawTouched));
+  const comboConfigRef = useRef<unknown>(null);
+  useEffect(() => {
+    if (!isCombo) return;
+    void pluginsApi.getConfig(plugin.id).then((cfg) => { comboConfigRef.current = customConfig(cfg); setComboConfig(customConfig(cfg)); }).catch(() => {});
+  }, [isCombo, plugin.id, attempt]);
+
+  useEffect(() => {
+    if (!isCombo || !draft) return;
+    let cancelled = false;
+    setComboLoading(true); setComboError('');
+    void (async () => {
+      try {
+        const apiKeys = await managementApi.get('/config/api-keys').catch(() => ({}));
+        const fromConfig = candidatesFromApiKeys(apiKeys);
+        let fromCreds: ProviderModelCandidate[] = [];
+        try {
+          const files = managementApi.get<{ files?: Record<string, unknown>[] }>('/credentials');
+          const list = (await files).files ?? [];
+          const oauthFiles = list.filter((f) => !readString(f, 'disabled') && readString(f, 'name'));
+          const catalogs = await Promise.all(oauthFiles.map(async (f) => {
+            const name = readString(f, 'name');
+            const provider = normalizeOAuthProvider(readString(f, 'provider', 'type', 'account_type'));
+            try {
+              const payload = await managementApi.get('/credentials/models', { name });
+              const models = oauthModelsFromPayload(payload).map((m) => ({ id: m.id, displayName: m.displayName ?? '' }));
+              return { name, provider, models };
+            } catch { return { name, provider, models: [] as { id: string; displayName: string }[] }; }
+          }));
+          fromCreds = candidatesFromCredentials(catalogs);
+        } catch { fromCreds = []; }
+        if (!cancelled) setComboCandidates(mergeCandidates([fromConfig, fromCreds]));
+      } catch (e) {
+        if (!cancelled) setComboError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (!cancelled) setComboLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isCombo, draft, comboAttempt]);
+
+  const dirty = Boolean(draft && (draft.enabledTouched || draft.priorityTouched || Object.values(draft.touchedFields).some(Boolean) || rawTouched || (isCombo && comboDirty)));
   const close = async () => {
     if (pending.current || confirmationDialog) return;
     if (dirty && !await askConfirmation({ title: pt('discard'), message: pt('unsaved'), confirmText: pt('discard'), cancelText: pt('keepEditing'), variant: 'danger' })) return;
@@ -57,6 +110,36 @@ export function PluginConfigDialog({ plugin, onClose, onSaved }: { plugin: Plugi
 
   const save = async () => {
     if (!draft || loading || pending.current || !dirty) return;
+    if (isCombo) {
+      if (!comboSaveRef.current) return;
+      pending.current = true; setSaving(true); setError('');
+      const gen = request.current;
+      try {
+        const { patch, errors } = buildPluginConfigPatch(draft, fields, key => pt(key.replace('plugin_management.', '') as PluginConfigMessage));
+        const comboResult = await comboSaveRef.current();
+        if (!comboResult.ok) {
+          if (request.current === gen) {
+            setDraft(c => (c ? { ...c, errors } : c));
+            setError(comboResult.error || pt('invalid'));
+            window.requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+          }
+          return;
+        }
+        setDraft(c => (c ? { ...c, errors } : c));
+        if (Object.keys(errors).length) {
+          if (request.current === gen) {
+            setError(pt('invalid'));
+            window.requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+          }
+          return;
+        }
+        if (!Object.keys(patch).length) { setComboDirty(false); if (request.current === gen) { onSaved(); onClose(); } return; }
+        await pluginsApi.patchConfig(plugin.id, patch);
+        if (request.current === gen) { setComboDirty(false); onSaved(); onClose(); }
+      } catch (r) { if (request.current === gen) setError(`${pt('saveFailed')}: ${errorMessage(r)}`); }
+      finally { pending.current = false; if (request.current === gen) setSaving(false); }
+      return;
+    }
     const { patch, errors } = buildPluginConfigPatch(draft, fields, key => pt(key.replace('plugin_management.', '') as PluginConfigMessage));
     const removeKeys: string[] = [];
     let nextRawError = '';
@@ -137,7 +220,12 @@ export function PluginConfigDialog({ plugin, onClose, onSaved }: { plugin: Plugi
               {draft.errors.priority ? <small className="plugin-config-error" id={`${id}-priority-error`}>{draft.errors.priority}</small> : null}
             </div>
           </div>
-          {fields.length ? <section className="plugin-config-parameters"><h3>{pt('fields')}</h3><p>{pt('fieldsHint')}</p>{fields.map(renderField)}</section> : (
+          {isCombo ? <section className="plugin-config-parameters combo-config-section">
+            {comboConfig !== null ? <ModelComboComposer initial={comboConfig} candidates={comboCandidates}
+              candidatesLoading={comboLoading} candidatesError={comboError}
+              onRetryCandidates={() => setComboAttempt(v => v + 1)}
+              onDirty={setComboDirty} registerSave={(fn) => { comboSaveRef.current = fn; }} /> : null}
+          </section> : fields.length ? <section className="plugin-config-parameters"><h3>{pt('fields')}</h3><p>{pt('fieldsHint')}</p>{fields.map(renderField)}</section> : (
             <div className="plugin-config-field plugin-config-parameters">
               <label htmlFor={`${id}-raw`}>{pt('raw')}</label><small id={`${id}-raw-hint`}>{pt('rawHint')}</small>
               <textarea id={`${id}-raw`} rows={10} value={raw} spellCheck={false} autoComplete="off" aria-invalid={Boolean(rawError)} aria-describedby={`${id}-raw-hint${rawError ? ` ${id}-raw-error` : ''}`}

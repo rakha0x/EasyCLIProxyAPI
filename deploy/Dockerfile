@@ -8,6 +8,13 @@ COPY src ./src
 COPY docs/themes/custom-theme.example.json ./docs/themes/custom-theme.example.json
 RUN bun install --frozen-lockfile && bun run build
 
+FROM golang:1.26-bookworm AS plugin-builder
+WORKDIR /build
+COPY plugins/model-combo-router/go.mod plugins/model-combo-router/go.sum ./
+RUN go mod download github.com/router-for-me/CLIProxyAPI/v8 gopkg.in/yaml.v3
+COPY plugins/model-combo-router ./
+RUN CGO_ENABLED=1 go build -trimpath -buildmode=c-shared -o /build/model-combo-router.so .
+
 FROM rust:1.97-bookworm AS rust-builder
 WORKDIR /app
 COPY core-version.txt ./
@@ -31,11 +38,11 @@ RUN apt-get update \
 WORKDIR /opt/ecpa
 COPY --from=rust-builder /app/src-tauri/target/release/ecpa-web /opt/ecpa/EasyCLIProxyAPI-web
 COPY --from=rust-builder /app/core-version.txt /opt/ecpa/core-version.txt
-RUN chmod +x /opt/ecpa/EasyCLIProxyAPI-web
-
+COPY --from=plugin-builder /build/model-combo-router.so /opt/ecpa/bundled-plugins/model-combo-router.so
+COPY deploy/docker-entrypoint.sh /opt/ecpa/docker-entrypoint.sh
+RUN chmod +x /opt/ecpa/EasyCLIProxyAPI-web /opt/ecpa/docker-entrypoint.sh
 USER ecpa
 VOLUME ["/data"]
-
 ENV ECPA_DATA_DIR=/data
 ENV ECPA_WEB_HOST=0.0.0.0
 ENV ECPA_WEB_PORT=9317
@@ -44,4 +51,4 @@ ENV ECPA_WEB_PORT=9317
 # 8317: Managed CLIProxyAPI proxy endpoint
 EXPOSE 9317 8317
 
-ENTRYPOINT ["/opt/ecpa/EasyCLIProxyAPI-web"]
+ENTRYPOINT ["/opt/ecpa/docker-entrypoint.sh"]

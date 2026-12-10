@@ -1,0 +1,13 @@
+{
+  "id": "model-combo-router",
+  "name": "Model Combo Router",
+  "version": "0.1.0",
+  "license": "MIT",
+  "abi_version": 1,
+  "schema_version": 6,
+  "minimum_kernel": "8.0.48",
+  "install_type": "local-native-library",
+  "entrypoints": {"linux": "model-combo-router.so", "darwin": "model-combo-router.dylib", "windows": "model-combo-router.dll"},
+  "capabilities": ["model_router", "executor"],
+  "default_enabled": false
+}
