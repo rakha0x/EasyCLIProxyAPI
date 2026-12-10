@@ -271,3 +271,30 @@ combos:
 		t.Fatalf("expected fallback attempt, got %q", first)
 	}
 }
+
+func TestRegistrationDeclaresExecutorFormats(t *testing.T) {
+	reg := registration()
+	data, err := json.Marshal(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Capabilities map[string]any `json:"capabilities"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Capabilities["executor"] != true || decoded.Capabilities["model_router"] != true {
+		t.Fatalf("capabilities missing: %+v", decoded.Capabilities)
+	}
+	for _, key := range []string{"executor_input_formats", "executor_output_formats"} {
+		raw, ok := decoded.Capabilities[key]
+		if !ok {
+			t.Fatalf("%s missing", key)
+		}
+		items, ok := raw.([]any)
+		if !ok || len(items) == 0 {
+			t.Fatalf("%s must be a nonempty list, got %#v", key, raw)
+		}
+	}
+}
