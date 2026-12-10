@@ -10,7 +10,7 @@ import { pluginConfigText, type PluginConfigMessage } from '../i18n/pluginConfig
 import { buildPluginConfigDraft, buildPluginConfigPatch, normalizePluginConfigFieldType, type PluginConfigDraft, type PluginDraftValue } from '../services/pluginConfigDraft';
 import { ModelComboComposer, isComboPlugin } from '../components/combo/ModelComboComposer';
 import { candidatesFromApiKeys, candidatesFromCredentials, mergeCandidates, type ProviderModelCandidate } from '../services/modelCombos';
-import { isRecord, managementApi, readString } from '../services/managementApi';
+import { isRecord, managementApi, readBoolean, readString } from '../services/managementApi';
 import { isOAuthCredentialFile, normalizeOAuthProvider, sortAuthFilesByPriority } from '../services/authFiles';
 import { oauthModelsFromPayload } from '../services/oauthModels';
 import { pluginsApi, type PluginConfigField, type PluginConfigObject, type PluginListEntry } from '../services/plugins';
@@ -77,7 +77,7 @@ export function PluginConfigDialog({ plugin, onClose, onSaved }: { plugin: Plugi
         try {
           const files = managementApi.get<{ files?: Record<string, unknown>[] }>('/credentials');
           const list = (await files).files ?? [];
-          const oauthFiles = sortAuthFilesByPriority(list.filter(isOAuthCredentialFile)).filter((f) => !readString(f, 'disabled') && !readString(f, 'unavailable'));
+          const oauthFiles = sortAuthFilesByPriority(list.filter(isOAuthCredentialFile)).filter((f) => !readBoolean(f, 'disabled') && !readBoolean(f, 'unavailable'));
           const catalogs = await Promise.all(oauthFiles.map(async (f) => {
             const name = readString(f, 'name');
             const provider = normalizeOAuthProvider(readString(f, 'provider', 'type', 'account_type'));
