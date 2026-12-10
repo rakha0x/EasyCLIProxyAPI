@@ -203,7 +203,7 @@ export function PluginConfigDialog({ plugin, onClose, onSaved }: { plugin: Plugi
     );
   };
 
-  return <><Dialog className="config-dialog plugin-config-dialog" backdropClassName="plugin-config-backdrop" labelledBy={`${id}-title`} busy={loading || saving} onClose={close} onBackdropClose={close} closeDisabled={saving} dismissOnBackdrop>
+  return <><Dialog className={`config-dialog plugin-config-dialog${isCombo ? " combo-wide" : ""}`} backdropClassName="plugin-config-backdrop" labelledBy={`${id}-title`} busy={loading || saving} onClose={close} onBackdropClose={close} closeDisabled={saving} dismissOnBackdrop>
     <header className="config-dialog-heading">
       <div><h2 id={`${id}-title`}><Settings2 size={20} aria-hidden="true" />{pt('title')}</h2><p>{plugin.metadata?.name || plugin.id}</p></div>
       <button type="button" className="icon-button quiet" disabled={saving} onClick={close} aria-label={t('common.close')}><X size={18} /></button>

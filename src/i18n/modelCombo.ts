@@ -21,6 +21,8 @@ const messages = {
   addModel: ["添加模型", "Add model", "モデル追加", "Добавить модель", "Adicionar modelo"],
   remove: ["移除", "Remove", "削除", "Убрать", "Remover"],
   removeCombo: ["删除组合", "Delete combo", "コンボ削除", "Удалить комбинацию", "Excluir combo"],
+  confirmDelete: ["确认删除", "Confirm delete", "削除を確定", "Подтвердить удаление", "Confirmar exclusão"],
+  cancelDelete: ["取消", "Cancel", "キャンセル", "Отмена", "Cancelar"],
   removeComboConfirm: ["确定删除组合“{name}”吗？", "Delete combo “{name}”?", "コンボ「{name}」を削除しますか？", "Удалить комбинацию «{name}»?", "Excluir o combo “{name}”?"],
   available: ["可用模型", "Available models", "利用可能なモデル", "Доступные модели", "Modelos disponíveis"],
   availableHint: ["来自已配置的供应商与凭据目录。", "From configured providers and credential catalogs.", "設定済みプロバイダーと認証情報から。", "Из настроенных провайдеров и каталогов.", "De provedores configurados e catálogos de credenciais."],
