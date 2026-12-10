@@ -1,5 +1,6 @@
 @layer components {
-.combo-composer { display: grid; gap: 14px; min-width: 0; }
+.combo-composer { display: grid; gap: 14px; min-width: 0; max-width: 100%; overflow: clip; }
+.combo-composer * { min-width: 0; }
 .combo-composer-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .combo-composer-head h3 { margin: 0; font-size: var(--font-size-body); }
 .combo-composer-head p, .combo-hint { margin: 4px 0 0; color: var(--color-text-tertiary); font-size: var(--font-size-caption); line-height: 1.6; overflow-wrap: anywhere; }
@@ -15,12 +16,15 @@
 .combo-tab-close { flex: none; margin-right: -4px; }
 .combo-tab-confirm { display: inline-flex; gap: 4px; align-items: center; margin-right: -4px; }
 .combo-tab-confirm .secondary-button, .combo-tab-confirm .primary-button { padding: 2px 8px; font-size: var(--font-size-caption); }
-.combo-panel { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--bg-secondary); min-width: 0; }
-.combo-form { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; }
+.combo-panel { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--bg-secondary); min-width: 0; max-width: 100%; overflow: clip; }
+.combo-form { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; max-width: 100%; }
+.combo-form > * { min-width: 0; max-width: 100%; }
+.combo-form .select-menu { max-width: 100%; }
+.combo-form .select-menu-trigger { width: 100%; grid-template-columns: minmax(0, 1fr) 16px; }
 .combo-field { display: grid; gap: 6px; font-size: var(--font-size-body); min-width: 0; }
 .combo-field > span { overflow-wrap: anywhere; }
-.combo-field input, .combo-field select { box-sizing: border-box; width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text-primary); font: inherit; font-size: var(--font-size-body); }
-.combo-field input:focus-visible, .combo-field select:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+.combo-field input { box-sizing: border-box; width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text-primary); font: inherit; font-size: var(--font-size-body); }
+.combo-field input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
 .combo-chain { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .combo-chain > li { min-width: 0; }
 .combo-candidate { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); min-width: 0; }
@@ -36,7 +40,8 @@
 .combo-search { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); }
 .combo-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: inherit; font: inherit; outline: none; }
 .combo-add-row { display: flex; gap: 8px; align-items: center; }
-.combo-add-row select { flex: 1; min-width: 0; }
+.combo-add-row .select-menu { flex: 1; min-width: 0; max-width: 100%; }
+.combo-add-row .select-menu-trigger { width: 100%; grid-template-columns: minmax(0, 1fr) 16px; }
 .combo-add-row .secondary-button { flex: none; }
 .combo-config-section { min-width: 0; }
 .config-dialog.plugin-config-dialog.combo-wide { width: min(760px, 100%); }

@@ -13,7 +13,7 @@ import {
   type ComboEntry, type ProviderModelCandidate,
 } from '../../services/modelCombos';
 import { pluginsApi } from '../../services/plugins';
-import { Select } from '../Select';
+import { SelectMenu } from '../SelectMenu';
 import { Notice } from '../Notice';
 import './ModelComboComposer.css';
 
@@ -207,13 +207,15 @@ export function ModelComboComposer({ initial, candidates, candidatesLoading, can
                 <input value={active.name} placeholder={t('comboNamePlaceholder')} autoComplete="off" spellCheck={false} maxLength={128}
                   onChange={(e) => updateActive({ name: e.currentTarget.value })} />
               </label>
-              <label className="combo-field combo-field-strategy">
-                <span>{t('strategy')}</span>
-                <Select value={active.strategy} onChange={(e) => updateActive({ strategy: e.currentTarget.value as 'fallback' | 'round-robin' })}>
-                  <option value="fallback">{t('strategyFallback')} — {t('strategyFallbackHint')}</option>
-                  <option value="round-robin">{t('strategyRoundRobin')} — {t('strategyRoundRobinHint')}</option>
-                </Select>
-              </label>
+              <div className="combo-field combo-field-strategy">
+                <span id={`combo-strategy-label-${selected}`}>{t('strategy')}</span>
+                <SelectMenu ariaLabelledBy={`combo-strategy-label-${selected}`} value={active.strategy}
+                  onChange={(v) => updateActive({ strategy: v as 'fallback' | 'round-robin' })}
+                  options={[
+                    { value: 'fallback', label: `${t('strategyFallback')} — ${t('strategyFallbackHint')}` },
+                    { value: 'round-robin', label: `${t('strategyRoundRobin')} — ${t('strategyRoundRobinHint')}` },
+                  ]} />
+              </div>
               {active.strategy === 'round-robin' ? (
                 <label className="combo-field combo-field-sticky">
                   <span>{t('stickyLimit')}</span>
@@ -255,19 +257,16 @@ export function ModelComboComposer({ initial, candidates, candidatesLoading, can
             <div className="combo-add">
               <label className="combo-search"><Search size={14} /><input value={search} placeholder={t('search')} aria-label={t('search')} onChange={(e) => setSearch(e.currentTarget.value)} /></label>
               <div className="combo-add-row">
-                <Select id="combo-add-model" aria-label={t('addModel')} value=""
+                <SelectMenu ariaLabel={t('addModel')}
+                  value="" placeholder={candidatesLoading ? t('loadingModels') : candidatesError || (available.length === 0 ? '—' : t('addModel'))}
                   disabled={candidatesLoading || Boolean(candidatesError) || available.length === 0}
-                  onChange={(e) => {
-                    const picked = byKey.get(e.currentTarget.value);
+                  emptyText={t('candidateEmpty')}
+                  options={available.map((c) => ({ value: c.key.toLowerCase(), label: `${c.displayName} · ${providerBadge(c.provider)}`, group: providerBadge(c.provider) }))}
+                  onChange={(v) => {
+                    const picked = byKey.get(v);
                     if (!picked) return;
                     updateActive({ models: [...active.models, { provider: picked.provider, model: picked.model }] });
-                    e.currentTarget.value = '';
-                  }}>
-                  <option value="">{candidatesLoading ? t('loadingModels') : candidatesError || (available.length === 0 ? '—' : t('addModel'))}</option>
-                  {available.map((c) => (
-                    <option key={c.key} value={c.key.toLowerCase()}>{c.displayName} · {providerBadge(c.provider)}</option>
-                  ))}
-                </Select>
+                  }} />
                 {candidatesError ? <button type="button" className="secondary-button compact-button" onClick={onRetryCandidates}>retry</button> : null}
               </div>
               <p className="combo-hint">{t('availableHint')} ({candidates.length})</p>
