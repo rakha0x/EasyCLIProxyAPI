@@ -252,12 +252,7 @@ func (r *comboRouter) execute(data []byte) (any, error) {
 
 	catalog := r.catalog()
 	if catalog != nil {
-		filtered := make([]comboTarget, 0, len(attempts))
-		for _, target := range attempts {
-			if catalog[strings.ToLower(target.Provider+"/"+target.Model)] {
-				filtered = append(filtered, target)
-			}
-		}
+		filtered := filterAttempts(catalog, attempts)
 		if len(filtered) == 0 {
 			return nil, fmt.Errorf("combo %q has no registered candidates", combo.Name)
 		}
@@ -363,12 +358,7 @@ func (r *comboRouter) runStream(exec pluginapi.ExecutorRequest, callbackID, plug
 	}
 	catalog := r.catalog()
 	if catalog != nil {
-		filtered := make([]comboTarget, 0, len(attempts))
-		for _, target := range attempts {
-			if catalog[strings.ToLower(target.Provider+"/"+target.Model)] {
-				filtered = append(filtered, target)
-			}
-		}
+		filtered := filterAttempts(catalog, attempts)
 		if len(filtered) == 0 {
 			return fmt.Errorf("combo %q has no registered candidates", combo.Name)
 		}
@@ -454,6 +444,28 @@ func (r *comboRouter) catalog() map[string]bool {
 		}
 	}
 	return models
+}
+
+// filterAttempts drops candidates the host has not registered. Besides exact
+// provider/model matches it keeps suffix matches: a target like
+// acp/claude-sonnet-5-5-low registers under a host provider key such as
+// openai-compatible-ecpa-antigravity-acp, i.e. catalog key
+// "openai-compatible-ecpa-antigravity-acp/acp/claude-sonnet-5-5-low".
+// Exact-only comparison silently shrank the chain to one candidate (no #2 to
+// fall back to), so match on the "/provider/model" suffix instead.
+func filterAttempts(catalog map[string]bool, attempts []comboTarget) []comboTarget {
+	filtered := make([]comboTarget, 0, len(attempts))
+	for _, target := range attempts {
+		label := strings.ToLower(targetLabel(target))
+		suffix := "/" + label
+		for key := range catalog {
+			if key == label || strings.HasSuffix(key, suffix) {
+				filtered = append(filtered, target)
+				break
+			}
+		}
+	}
+	return filtered
 }
 
 func (r *comboRouter) callHostExecute(callbackID string, exec pluginapi.ExecutorRequest, target comboTarget, entryProtocol, responseProtocol string, stream bool, body []byte) (pluginapi.HostModelExecutionResponse, error) {
@@ -639,6 +651,13 @@ func shouldFallback(status int, err error, settings fallbackSettings) bool {
 	if statusInList(status, settings.NoFallbackOnStatus) {
 		return false
 	}
+	// 499 = Client Closed Request: the upstream leg was canceled (the host maps
+	// context.Canceled to 499). Retryable unless explicitly opted out above.
+	// Saved configs carry explicit status lists predating 499, so this must not
+	// depend on the configured fallback_on_status list.
+	if status == 499 {
+		return true
+	}
 	if statusInList(status, settings.FallbackOnStatus) {
 		return true
 	}
@@ -711,6 +730,9 @@ func isNetworkError(err error) bool {
 		"timeout", "timed out", "connection reset", "connection refused",
 		"connection aborted", "broken pipe", "no such host", "dns",
 		"temporary failure", "network is unreachable", "eof",
+		// The host flattens stream errors to strings ("Post <url>: context
+		// canceled"), losing errors.Is(context.Canceled): match the text.
+		"context canceled", "context cancelled", "client closed request",
 	} {
 		if strings.Contains(message, token) {
 			return true

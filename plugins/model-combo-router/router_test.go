@@ -136,7 +136,7 @@ func TestFallbackOrdered(t *testing.T) {
 
 func TestShouldFallbackMatrix(t *testing.T) {
 	policy := defaultConfiguration().Fallback
-	for status, want := range map[int]bool{429: true, 502: true, 503: true, 404: false, 422: false} {
+	for status, want := range map[int]bool{429: true, 502: true, 503: true, 499: true, 404: false, 422: false} {
 		if shouldFallback(status, nil, policy) != want {
 			t.Fatalf("status %d: got %v want %v", status, !want, want)
 		}
@@ -149,6 +149,14 @@ func TestShouldFallbackMatrix(t *testing.T) {
 	}
 	if !shouldFallback(0, errors.New("quota exhausted"), policy) {
 		t.Fatal("quota error must fall back")
+	}
+	if !shouldFallback(0, errors.New("Post http://127.0.0.1:43117/v1/chat/completions: context canceled"), policy) {
+		t.Fatal("string-wrapped context canceled must fall back")
+	}
+	explicit := policy
+	explicit.NoFallbackOnStatus = append(append([]int(nil), policy.NoFallbackOnStatus...), 499)
+	if shouldFallback(499, nil, explicit) {
+		t.Fatal("explicit 499 opt-out must be honored")
 	}
 	off := policy
 	off.Enabled = false
@@ -296,5 +304,29 @@ func TestRegistrationDeclaresExecutorFormats(t *testing.T) {
 		if !ok || len(items) == 0 {
 			t.Fatalf("%s must be a nonempty list, got %#v", key, raw)
 		}
+	}
+}
+
+func TestFilterAttemptsKeepsProviderPrefixTargets(t *testing.T) {
+	// Host registers acp/ models under its own provider key; the combo target
+	// uses the acp/ model prefix as provider. Exact-only comparison dropped
+	// the primary, leaving no candidate to fall back to.
+	catalog := map[string]bool{
+		"openai-compatible-ecpa-antigravity-acp/acp/claude-sonnet-5-5-low": true,
+		"codex/gpt-5.2": true,
+	}
+	attempts := []comboTarget{
+		{Provider: "acp", Model: "claude-sonnet-5-5-low"},
+		{Provider: "codex", Model: "gpt-5.2"},
+	}
+	got := filterAttempts(catalog, attempts)
+	if len(got) != 2 {
+		t.Fatalf("expected both candidates kept, got %+v", got)
+	}
+	if got[0] != attempts[0] || got[1] != attempts[1] {
+		t.Fatalf("order must be preserved, got %+v", got)
+	}
+	if got := filterAttempts(catalog, []comboTarget{{Provider: "nope", Model: "missing"}}); len(got) != 0 {
+		t.Fatalf("unregistered candidate must be dropped, got %+v", got)
 	}
 }

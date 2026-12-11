@@ -29,7 +29,7 @@ export const COMBO_PLUGIN_ID = 'model-combo-router';
 export const DEFAULT_FALLBACK: ComboFallbackPolicy = {
   enabled: true,
   cooldown_seconds: 60,
-  fallback_on_status: [401, 403, 408, 409, 429, 500, 502, 503, 504],
+  fallback_on_status: [401, 403, 408, 409, 429, 499, 500, 502, 503, 504],
   no_fallback_on_status: [400, 404, 422],
 };
 
