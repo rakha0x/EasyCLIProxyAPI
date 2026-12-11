@@ -528,7 +528,7 @@ func (r *comboRouter) forwardStream(callbackID, pluginStreamID string, target co
 		},
 		HostCallbackID: callbackID,
 	})
-	data, err := r.call(pluginabi.MethodHostModelExecuteStream, payload)
+	data, err := streamStartWithTimeout(r.call, payload, firstByte)
 	if err != nil {
 		return responseStatus(0, err), false, err
 	}
@@ -648,6 +648,31 @@ func streamReadWithFirstByteTimeout(call hostCaller, streamID string, timeout ti
 	}
 }
 
+// streamStartWithTimeout bounds stream establishment: the host call that opens
+// the upstream stream is also subject to the first-byte deadline, otherwise a
+// stall before the first stream_read would wait forever. No stream exists yet
+// on timeout, so there is nothing to close; emitted stays false and the caller
+// falls back.
+func streamStartWithTimeout(call hostCaller, payload []byte, timeout time.Duration) ([]byte, error) {
+	if timeout <= 0 {
+		return call(pluginabi.MethodHostModelExecuteStream, payload)
+	}
+	type result struct {
+		data []byte
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		data, err := call(pluginabi.MethodHostModelExecuteStream, payload)
+		ch <- result{data, err}
+	}()
+	select {
+	case out := <-ch:
+		return out.data, out.err
+	case <-time.After(timeout):
+		return nil, timeoutError("stream-start", timeout)
+	}
+}
 func equalTarget(a, b comboTarget) bool {
 	return strings.EqualFold(a.Provider, b.Provider) && strings.EqualFold(a.Model, b.Model)
 }

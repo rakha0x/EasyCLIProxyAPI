@@ -220,3 +220,22 @@ func TestStreamSlowAfterFirstChunkIsNotKilled(t *testing.T) {
 		t.Fatalf("must not fall back after first chunk (execStreamCalls=1), got %d", *execCount)
 	}
 }
+
+func TestStreamFallsBackOnStartTimeout(t *testing.T) {
+	call, execCount := stubHost(t,
+		func(cand int) (any, error) {
+			if cand == 0 {
+				time.Sleep(3 * time.Second) // establishment never beats the 1s deadline
+				return okStarted("s0"), nil
+			}
+			return okStarted("s1"), nil
+		},
+		func(cand, n int) (any, error) { return doneRead("hello"), nil })
+	r := configuredCombo(t, timeoutComboConfig, call)
+	if err := r.runStream(probeExec(), "cb", "ps", r.config); err != nil {
+		t.Fatalf("expected fallback success, got err=%v (execStreamCalls=%d)", err, *execCount)
+	}
+	if *execCount != 2 {
+		t.Fatalf("expected fallback to #2 (execStreamCalls=2), got %d", *execCount)
+	}
+}
