@@ -17,6 +17,7 @@ export interface ComboFallbackPolicy {
   cooldown_seconds: number;
   fallback_on_status: number[];
   no_fallback_on_status: number[];
+  timeout_seconds: number;
 }
 
 export interface ComboConfig {
@@ -31,6 +32,7 @@ export const DEFAULT_FALLBACK: ComboFallbackPolicy = {
   cooldown_seconds: 60,
   fallback_on_status: [401, 403, 408, 409, 429, 499, 500, 502, 503, 504],
   no_fallback_on_status: [400, 404, 422],
+  timeout_seconds: 60,
 };
 
 const asArray = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
@@ -58,6 +60,7 @@ export function parseComboConfig(raw: unknown): ComboConfig {
       cooldown_seconds: Number.isSafeInteger(fb['cooldown_seconds']) ? fb['cooldown_seconds'] as number : DEFAULT_FALLBACK.cooldown_seconds,
       fallback_on_status: fallbackOn.length ? fallbackOn : [...DEFAULT_FALLBACK.fallback_on_status],
       no_fallback_on_status: noFallbackOn.length ? noFallbackOn : [...DEFAULT_FALLBACK.no_fallback_on_status],
+      timeout_seconds: Number.isSafeInteger(fb['timeout_seconds']) && (fb['timeout_seconds'] as number) >= 0 ? fb['timeout_seconds'] as number : DEFAULT_FALLBACK.timeout_seconds,
     },
   };
 }
@@ -75,6 +78,7 @@ export function serializeComboConfig(config: ComboConfig): Record<string, unknow
       cooldown_seconds: config.fallback.cooldown_seconds,
       fallback_on_status: config.fallback.fallback_on_status,
       no_fallback_on_status: config.fallback.no_fallback_on_status,
+      timeout_seconds: config.fallback.timeout_seconds,
     },
   };
 }

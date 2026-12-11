@@ -11,6 +11,10 @@ import (
 var defaultFallbackOnStatus = []int{401, 403, 408, 409, 429, 499, 500, 502, 503, 504}
 var defaultNoFallbackOnStatus = []int{400, 404, 422}
 
+// defaultFallbackTimeoutSeconds bounds one candidate attempt. It sits well
+// below the 100s Cloudflare cap so a stalled primary still leaves room for #2.
+const defaultFallbackTimeoutSeconds = 60
+
 const defaultFallbackCooldownSeconds = 60
 
 // comboTarget is one provider/model candidate inside a combo.
@@ -31,6 +35,10 @@ type fallbackSettings struct {
 	FallbackOnStatus   []int `yaml:"fallback_on_status" json:"fallback_on_status"`
 	NoFallbackOnStatus []int `yaml:"no_fallback_on_status" json:"no_fallback_on_status"`
 	CooldownSeconds    int   `yaml:"cooldown_seconds" json:"cooldown_seconds"`
+	// TimeoutSeconds bounds one candidate attempt (0 = disabled).
+	// Streaming attempts are bounded until the first payload chunk only;
+	// a slow-but-emitting stream is never killed mid-generation.
+	TimeoutSeconds int `yaml:"timeout_seconds" json:"timeout_seconds"`
 }
 
 type configuration struct {
@@ -47,6 +55,7 @@ func defaultConfiguration() configuration {
 			FallbackOnStatus:   append([]int(nil), defaultFallbackOnStatus...),
 			NoFallbackOnStatus: append([]int(nil), defaultNoFallbackOnStatus...),
 			CooldownSeconds:    defaultFallbackCooldownSeconds,
+			TimeoutSeconds:     defaultFallbackTimeoutSeconds,
 		},
 	}
 }
@@ -109,6 +118,9 @@ func validateConfiguration(cfg configuration) error {
 	}
 	if cfg.Fallback.CooldownSeconds < 0 {
 		return fmt.Errorf("fallback.cooldown_seconds must be >= 0")
+	}
+	if cfg.Fallback.TimeoutSeconds < 0 || cfg.Fallback.TimeoutSeconds > 3600 {
+		return fmt.Errorf("fallback.timeout_seconds must be 0 (disabled) or 1..3600")
 	}
 	seen := map[string]bool{}
 	for i, c := range cfg.Combos {

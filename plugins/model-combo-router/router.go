@@ -264,7 +264,9 @@ func (r *comboRouter) execute(data []byte) (any, error) {
 	for index, target := range attempts {
 		body := requestBodyForModel(bodyInfo.Body, target.Model)
 		entry := firstNonEmpty(bodyInfo.EntryProtocol, "openai")
-		resp, errCall := r.callHostExecute(req.HostCallbackID, req.ExecutorRequest, target, entry, firstNonEmpty(bodyInfo.ResponseProtocol, entry), false, body)
+		resp, errCall := r.callHostExecuteWithTimeout(policy, func() (pluginapi.HostModelExecutionResponse, error) {
+			return r.callHostExecute(req.HostCallbackID, req.ExecutorRequest, target, entry, firstNonEmpty(bodyInfo.ResponseProtocol, entry), false, body)
+		})
 		status := responseStatus(resp.StatusCode, errCall)
 		if errCall == nil && successStatus(status) {
 			return pluginapi.ExecutorResponse{
@@ -370,7 +372,7 @@ func (r *comboRouter) runStream(exec pluginapi.ExecutorRequest, callbackID, plug
 		body := requestBodyForModel(bodyInfo.Body, target.Model)
 		entry := firstNonEmpty(bodyInfo.EntryProtocol, "openai")
 		status, emitted, errForward := r.forwardStream(callbackID, pluginStreamID, target, entry,
-			firstNonEmpty(bodyInfo.ResponseProtocol, entry), body, exec)
+			firstNonEmpty(bodyInfo.ResponseProtocol, entry), body, exec, firstByteTimeout(policy))
 		if errForward == nil && successStatus(responseStatus(status, nil)) {
 			return nil
 		}
@@ -508,7 +510,7 @@ func (r *comboRouter) callHostExecute(callbackID string, exec pluginapi.Executor
 	return resp, nil
 }
 
-func (r *comboRouter) forwardStream(callbackID, pluginStreamID string, target comboTarget, entryProtocol, responseProtocol string, body []byte, exec pluginapi.ExecutorRequest) (int, bool, error) {
+func (r *comboRouter) forwardStream(callbackID, pluginStreamID string, target comboTarget, entryProtocol, responseProtocol string, body []byte, exec pluginapi.ExecutorRequest, firstByte time.Duration) (int, bool, error) {
 	if r.call == nil {
 		return 0, false, errors.New("host caller is unavailable")
 	}
@@ -546,7 +548,7 @@ func (r *comboRouter) forwardStream(callbackID, pluginStreamID string, target co
 	}()
 	emitted := false
 	for {
-		chunkData, err := r.call(pluginabi.MethodHostModelStreamRead, mustMarshal(pluginapi.HostModelStreamReadRequest{StreamID: started.StreamID}))
+		chunkData, err := streamReadWithFirstByteTimeout(r.call, started.StreamID, firstByte, emitted)
 		if err != nil {
 			return responseStatus(0, err), emitted, err
 		}
@@ -581,6 +583,69 @@ func closePluginStream(call hostCaller, streamID, errMsg string) {
 func mustMarshal(value any) []byte {
 	data, _ := json.Marshal(value)
 	return data
+}
+
+// firstByteTimeout returns how long one candidate may take to produce its first
+// response: the whole attempt for execute, the first payload chunk for streams.
+// Zero or negative disables the deadline.
+func firstByteTimeout(policy fallbackSettings) time.Duration {
+	if policy.TimeoutSeconds <= 0 {
+		return 0
+	}
+	return time.Duration(policy.TimeoutSeconds) * time.Second
+}
+
+// timeoutError marks a stalled attempt so the fallback gate treats it as a
+// retryable network failure (status 0 + DeadlineExceeded).
+func timeoutError(what string, timeout time.Duration) error {
+	return fmt.Errorf("combo attempt %s timed out after %s: %w", what, timeout, context.DeadlineExceeded)
+}
+
+// callHostExecuteWithTimeout bounds one non-streaming attempt.
+func (r *comboRouter) callHostExecuteWithTimeout(policy fallbackSettings, call func() (pluginapi.HostModelExecutionResponse, error)) (pluginapi.HostModelExecutionResponse, error) {
+	timeout := firstByteTimeout(policy)
+	if timeout <= 0 {
+		return call()
+	}
+	type result struct {
+		resp pluginapi.HostModelExecutionResponse
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		resp, err := call()
+		ch <- result{resp, err}
+	}()
+	select {
+	case out := <-ch:
+		return out.resp, out.err
+	case <-time.After(timeout):
+		return pluginapi.HostModelExecutionResponse{}, timeoutError("execute", timeout)
+	}
+}
+
+// streamReadWithFirstByteTimeout bounds stream reads until the first payload
+// chunk. Once bytes reached the client (emitted) the deadline is gone: a
+// slow-but-emitting stream must never be killed mid-generation.
+func streamReadWithFirstByteTimeout(call hostCaller, streamID string, timeout time.Duration, emitted bool) ([]byte, error) {
+	if timeout <= 0 || emitted {
+		return call(pluginabi.MethodHostModelStreamRead, mustMarshal(pluginapi.HostModelStreamReadRequest{StreamID: streamID}))
+	}
+	type result struct {
+		data []byte
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		data, err := call(pluginabi.MethodHostModelStreamRead, mustMarshal(pluginapi.HostModelStreamReadRequest{StreamID: streamID}))
+		ch <- result{data, err}
+	}()
+	select {
+	case out := <-ch:
+		return out.data, out.err
+	case <-time.After(timeout):
+		return nil, timeoutError("stream", timeout)
+	}
 }
 
 func equalTarget(a, b comboTarget) bool {

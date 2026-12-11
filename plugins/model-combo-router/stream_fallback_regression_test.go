@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
@@ -164,5 +165,58 @@ func TestCancelStringClassification(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Logf("statusFromError=%d isNet=%v", statusFromError(err), isNetworkError(err))
 		})
+	}
+}
+
+const timeoutComboConfig = `enabled: true
+combos:
+  - name: operator
+    strategy: fallback
+    models:
+      - {provider: acp, model: claude-sonnet-5-5-low}
+      - {provider: acp, model: fallback-model}
+fallback:
+  enabled: true
+  timeout_seconds: 1
+`
+
+func TestStreamFallsBackOnFirstByteTimeout(t *testing.T) {
+	call, execCount := stubHost(t,
+		func(cand int) (any, error) { return okStarted(fmt.Sprintf("s%d", cand)), nil },
+		func(cand, n int) (any, error) {
+			if cand == 0 {
+				time.Sleep(3 * time.Second) // never beats the 1s first-byte deadline
+				return doneRead("slow"), nil
+			}
+			return doneRead("hello"), nil
+		})
+	r := configuredCombo(t, timeoutComboConfig, call)
+	if err := r.runStream(probeExec(), "cb", "ps", r.config); err != nil {
+		t.Fatalf("expected fallback success, got err=%v (execStreamCalls=%d)", err, *execCount)
+	}
+	if *execCount != 2 {
+		t.Fatalf("expected fallback to #2 (execStreamCalls=2), got %d", *execCount)
+	}
+}
+
+func TestStreamSlowAfterFirstChunkIsNotKilled(t *testing.T) {
+	call, execCount := stubHost(t,
+		func(cand int) (any, error) { return okStarted(fmt.Sprintf("s%d", cand)), nil },
+		func(cand, n int) (any, error) {
+			if cand == 0 && n == 1 {
+				return pluginapi.HostModelStreamReadResponse{Payload: []byte("partial")}, nil
+			}
+			if cand == 0 {
+				time.Sleep(3 * time.Second) // past the deadline, but bytes already emitted
+				return doneRead("tail"), nil
+			}
+			return doneRead("hello"), nil
+		})
+	r := configuredCombo(t, timeoutComboConfig, call)
+	if err := r.runStream(probeExec(), "cb", "ps", r.config); err != nil {
+		t.Fatalf("emitting stream must not be killed: err=%v", err)
+	}
+	if *execCount != 1 {
+		t.Fatalf("must not fall back after first chunk (execStreamCalls=1), got %d", *execCount)
 	}
 }

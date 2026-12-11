@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
@@ -65,4 +66,86 @@ func TestExecuteFallsBackOn499(t *testing.T) {
 	t.Logf("statusFromError context.Canceled=%d", statusFromError(context.Canceled))
 	t.Logf("shouldFallback(499, ctxErr)=%v", shouldFallback(499, statusError{status: 499, message: "host model a/first returned status 499: context canceled"}, policy))
 	t.Logf("shouldFallback(0, context.Canceled)=%v", shouldFallback(0, context.Canceled, policy))
+}
+
+func TestExecuteFallsBackOnTimeout(t *testing.T) {
+	combo := `enabled: true
+combos:
+  - name: c
+    models:
+      - {provider: a, model: first}
+      - {provider: b, model: second}
+fallback:
+  enabled: true
+  timeout_seconds: 1
+`
+	calls := 0
+	router := configuredCombo(t, combo, func(method string, data []byte) ([]byte, error) {
+		if method == pluginabi.MethodHostAuthModels {
+			return catalogFor("a/first", "b/second"), nil
+		}
+		calls++
+		var req hostExecCall
+		_ = json.Unmarshal(data, &req)
+		if req.Model == "first" {
+			time.Sleep(3 * time.Second) // exceeds the 1s attempt timeout
+			body, _ := json.Marshal(pluginapi.HostModelExecutionResponse{StatusCode: 200, Body: []byte(`{"slow":true}`)})
+			return body, nil
+		}
+		body, _ := json.Marshal(pluginapi.HostModelExecutionResponse{StatusCode: 200, Body: []byte(`{"ok":true}`)})
+		return body, nil
+	})
+	body, _ := json.Marshal(map[string]any{"model": "c"})
+	exec, _ := json.Marshal(rpcExecutorRequest{
+		ExecutorRequest: pluginapi.ExecutorRequest{Model: "c", SourceFormat: "openai", Format: "openai", OriginalRequest: body},
+	})
+	result, err := router.dispatch(pluginabi.MethodExecutorExecute, exec)
+	if err != nil {
+		t.Fatalf("expected fallback success, got err=%v (calls=%d)", err, calls)
+	}
+	resp, ok := result.(pluginapi.ExecutorResponse)
+	if !ok || string(resp.Payload) != `{"ok":true}` {
+		t.Fatalf("expected #2 payload, got %+v", result)
+	}
+	if calls != 2 {
+		t.Fatalf("expected fallback to #2 (calls=2), got calls=%d", calls)
+	}
+}
+
+func TestExecuteTimeoutDisabledStillWaits(t *testing.T) {
+	combo := `enabled: true
+combos:
+  - name: c
+    models:
+      - {provider: a, model: first}
+      - {provider: b, model: second}
+fallback:
+  enabled: true
+  timeout_seconds: 0
+`
+	calls := 0
+	router := configuredCombo(t, combo, func(method string, data []byte) ([]byte, error) {
+		if method == pluginabi.MethodHostAuthModels {
+			return catalogFor("a/first", "b/second"), nil
+		}
+		calls++
+		time.Sleep(300 * time.Millisecond)
+		body, _ := json.Marshal(pluginapi.HostModelExecutionResponse{StatusCode: 200, Body: []byte(`{"slow":true}`)})
+		return body, nil
+	})
+	body, _ := json.Marshal(map[string]any{"model": "c"})
+	exec, _ := json.Marshal(rpcExecutorRequest{
+		ExecutorRequest: pluginapi.ExecutorRequest{Model: "c", SourceFormat: "openai", Format: "openai", OriginalRequest: body},
+	})
+	result, err := router.dispatch(pluginabi.MethodExecutorExecute, exec)
+	if err != nil {
+		t.Fatalf("disabled timeout must not interrupt #1: err=%v", err)
+	}
+	resp, ok := result.(pluginapi.ExecutorResponse)
+	if !ok || string(resp.Payload) != `{"slow":true}` {
+		t.Fatalf("expected #1 payload, got %+v", result)
+	}
+	if calls != 1 {
+		t.Fatalf("expected no fallback (calls=1), got calls=%d", calls)
+	}
 }
