@@ -21,10 +21,14 @@ case "$PLUGINS_REL" in
   *) DEST="$DATA_DIR/cpa-core/$PLUGINS_REL/$OS/$ARCH" ;;
 esac
 
-if [ -f "$BUNDLED_DIR/model-combo-router.so" ] && [ ! -f "$DEST/model-combo-router.so" ]; then
+if [ -f "$BUNDLED_DIR/model-combo-router.so" ]; then
   mkdir -p "$DEST"
-  cp "$BUNDLED_DIR/model-combo-router.so" "$DEST/model-combo-router.so"
-  chmod 644 "$DEST/model-combo-router.so"
+  # Refresh on every boot when the bundled binary differs: a stale copy in the
+  # persistent data dir otherwise survives redeploys and the fix never loads.
+  if [ ! -f "$DEST/model-combo-router.so" ] || ! cmp -s "$BUNDLED_DIR/model-combo-router.so" "$DEST/model-combo-router.so"; then
+    cp "$BUNDLED_DIR/model-combo-router.so" "$DEST/model-combo-router.so"
+    chmod 644 "$DEST/model-combo-router.so"
+  fi
 fi
 
 exec /opt/ecpa/EasyCLIProxyAPI-web "$@"

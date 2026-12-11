@@ -84,6 +84,17 @@ func normalizeConfiguration(cfg *configuration) {
 			c.Models[j].Model = strings.TrimSpace(c.Models[j].Model)
 		}
 	}
+	// Older UI saves wrote explicit empty status lists, which yaml-unmarshal
+	// keeps as-is and would silently disable status-based fallback. An empty
+	// list with fallback enabled means "defaults", not "nothing retries".
+	if cfg.Fallback.Enabled {
+		if len(cfg.Fallback.FallbackOnStatus) == 0 {
+			cfg.Fallback.FallbackOnStatus = append([]int(nil), defaultFallbackOnStatus...)
+		}
+		if len(cfg.Fallback.NoFallbackOnStatus) == 0 {
+			cfg.Fallback.NoFallbackOnStatus = append([]int(nil), defaultNoFallbackOnStatus...)
+		}
+	}
 }
 
 func validateConfiguration(cfg configuration) error {

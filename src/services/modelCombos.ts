@@ -47,13 +47,17 @@ export function parseComboConfig(raw: unknown): ComboConfig {
     })).filter((m) => m.provider && m.model),
   }));
   const fb = isRecord(src.fallback) ? src.fallback : {};
+  // Absent lists (e.g. older saves) mean "defaults", never "disable fallback":
+  // serializing [] back would permanently override the Go defaults with nothing.
+  const fallbackOn = asArray(fb['fallback_on_status']).map(Number).filter((n) => Number.isInteger(n));
+  const noFallbackOn = asArray(fb['no_fallback_on_status']).map(Number).filter((n) => Number.isInteger(n));
   return {
     combos,
     fallback: {
       enabled: typeof fb['enabled'] === 'boolean' ? fb['enabled'] as boolean : DEFAULT_FALLBACK.enabled,
       cooldown_seconds: Number.isSafeInteger(fb['cooldown_seconds']) ? fb['cooldown_seconds'] as number : DEFAULT_FALLBACK.cooldown_seconds,
-      fallback_on_status: asArray(fb['fallback_on_status']).map(Number).filter((n) => Number.isInteger(n)),
-      no_fallback_on_status: asArray(fb['no_fallback_on_status']).map(Number).filter((n) => Number.isInteger(n)),
+      fallback_on_status: fallbackOn.length ? fallbackOn : [...DEFAULT_FALLBACK.fallback_on_status],
+      no_fallback_on_status: noFallbackOn.length ? noFallbackOn : [...DEFAULT_FALLBACK.no_fallback_on_status],
     },
   };
 }

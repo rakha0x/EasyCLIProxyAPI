@@ -330,3 +330,27 @@ func TestFilterAttemptsKeepsProviderPrefixTargets(t *testing.T) {
 		t.Fatalf("unregistered candidate must be dropped, got %+v", got)
 	}
 }
+
+func TestNormalizeRestoresEmptyFallbackLists(t *testing.T) {
+	cfg, err := parseConfiguration([]byte(`enabled: true
+combos:
+  - name: c
+    models:
+      - {provider: a, model: first}
+      - {provider: b, model: second}
+fallback:
+  enabled: true
+  cooldown_seconds: 60
+  fallback_on_status: []
+  no_fallback_on_status: []
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Fallback.FallbackOnStatus) == 0 || len(cfg.Fallback.NoFallbackOnStatus) == 0 {
+		t.Fatalf("empty saved lists must be restored to defaults, got %+v", cfg.Fallback)
+	}
+	if !shouldFallback(499, nil, cfg.Fallback) || !shouldFallback(429, nil, cfg.Fallback) {
+		t.Fatal("restored defaults must cover 499 and 429")
+	}
+}
