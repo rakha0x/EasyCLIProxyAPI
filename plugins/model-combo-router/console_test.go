@@ -43,8 +43,14 @@ func TestManagementRegister(t *testing.T) {
 	if res.Path != "/console" || res.Menu != "Model Combos" || res.Description == "" {
 		t.Fatalf("unexpected resource: %+v", res)
 	}
-	if len(resp.Routes) != 1 || resp.Routes[0].Method != http.MethodGet || resp.Routes[0].Path != "/plugins/model-combo-router/status" {
-		t.Fatalf("unexpected routes: %+v", resp.Routes)
+	if len(resp.Routes) != 2 {
+		t.Fatalf("expected 2 routes, got %+v", resp.Routes)
+	}
+	if resp.Routes[0].Method != http.MethodGet || resp.Routes[0].Path != "/plugins/model-combo-router/status" {
+		t.Fatalf("unexpected first route: %+v", resp.Routes[0])
+	}
+	if resp.Routes[1].Method != http.MethodPost || resp.Routes[1].Path != "/plugins/model-combo-router/validate" {
+		t.Fatalf("unexpected second route: %+v", resp.Routes[1])
 	}
 }
 
@@ -80,17 +86,20 @@ func TestManagementHandleConsoleHTML(t *testing.T) {
 		if !strings.Contains(body, "Model Combos") {
 			t.Fatalf("path %s: expected HTML body to contain Model Combos", path)
 		}
-		if strings.Contains(body, "__BASE__") {
+		if strings.Contains(body, `const RAW_BASE = "__BASE__"`) {
 			t.Fatalf("path %s: expected __BASE__ placeholder to be replaced", path)
 		}
 		if !strings.Contains(body, "/plugins/model-combo-router") {
 			t.Fatalf("path %s: expected replaced base /plugins/model-combo-router", path)
 		}
+		if strings.Contains(body, "/v0/resource/plugins/model-combo-router/api/") || strings.Contains(body, `"/v0/resource" + BASE + "/api/`) {
+			t.Fatalf("path %s: unexpected /v0/resource API fetch string in HTML", path)
+		}
 	}
 }
 
-func TestManagementHandleStateJSON(t *testing.T) {
-	t.Run("with candidates via /api/state", func(t *testing.T) {
+func TestManagementHandleStatusJSON(t *testing.T) {
+	t.Run("with candidates via /v0/management/plugins/model-combo-router/status", func(t *testing.T) {
 		router := configuredCombo(t, validComboConfig, func(method string, data []byte) ([]byte, error) {
 			if method == pluginabi.MethodHostAuthModels {
 				return catalogFor("codex/gpt-5.2-codex", "local/glm-4.7"), nil
@@ -99,7 +108,7 @@ func TestManagementHandleStateJSON(t *testing.T) {
 		})
 		reqBytes, _ := json.Marshal(pluginapi.ManagementRequest{
 			Method: http.MethodGet,
-			Path:   "/v0/resource/plugins/model-combo-router/api/state",
+			Path:   "/v0/management/plugins/model-combo-router/status",
 		})
 		raw, err := router.dispatch(pluginabi.MethodManagementHandle, reqBytes)
 		if err != nil {
@@ -124,11 +133,11 @@ func TestManagementHandleStateJSON(t *testing.T) {
 		}
 	})
 
-	t.Run("nil catalog returns empty candidates slice", func(t *testing.T) {
+	t.Run("nil catalog returns empty candidates slice via bare /status", func(t *testing.T) {
 		router := configuredCombo(t, validComboConfig, nil)
 		reqBytes, _ := json.Marshal(pluginapi.ManagementRequest{
 			Method: http.MethodGet,
-			Path:   "/api/state",
+			Path:   "/status",
 		})
 		raw, err := router.dispatch(pluginabi.MethodManagementHandle, reqBytes)
 		if err != nil {
@@ -155,7 +164,7 @@ func TestManagementHandleValidate(t *testing.T) {
 	t.Run("valid JSON config", func(t *testing.T) {
 		reqBytes, _ := json.Marshal(pluginapi.ManagementRequest{
 			Method: http.MethodPost,
-			Path:   "/v0/resource/plugins/model-combo-router/api/validate",
+			Path:   "/v0/management/plugins/model-combo-router/validate",
 			Body: []byte(`{
 				"enabled": true,
 				"priority": 10,
@@ -221,7 +230,7 @@ func TestManagementHandleValidate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			reqBytes, _ := json.Marshal(pluginapi.ManagementRequest{
 				Method: http.MethodPost,
-				Path:   "/api/validate",
+				Path:   "/v0/management/plugins/model-combo-router/validate",
 				Body:   tc.body,
 			})
 			raw, err := router.dispatch(pluginabi.MethodManagementHandle, reqBytes)
@@ -250,6 +259,8 @@ func TestManagementHandleNotFound(t *testing.T) {
 		path   string
 	}{
 		{http.MethodGet, "/v0/resource/plugins/model-combo-router/unknown"},
+		{http.MethodGet, "/v0/resource/plugins/model-combo-router/api/state"},
+		{http.MethodPost, "/v0/resource/plugins/model-combo-router/api/validate"},
 		{http.MethodPost, "/v0/resource/plugins/model-combo-router/console"},
 		{http.MethodPost, "/v0/management/plugins/model-combo-router/status"},
 	} {

@@ -16,9 +16,8 @@ var consoleHTML []byte
 const (
 	consoleBasePath     = "/plugins/model-combo-router"
 	consoleResourcePath = "/v0/resource/plugins/model-combo-router/console"
-	stateResourcePath   = "/v0/resource/plugins/model-combo-router/api/state"
-	validatePath        = "/v0/resource/plugins/model-combo-router/api/validate"
 	statusRoutePath     = "/v0/management/plugins/model-combo-router/status"
+	validateRoutePath   = "/v0/management/plugins/model-combo-router/validate"
 )
 
 type validateResponse struct {
@@ -47,7 +46,11 @@ func (r *comboRouter) managementRegister() pluginapi.ManagementRegistrationRespo
 		Routes: []pluginapi.ManagementRoute{
 			{
 				Method: http.MethodGet,
-				Path:   "/plugins/model-combo-router/status",
+				Path:   consoleBasePath + "/status",
+			},
+			{
+				Method: http.MethodPost,
+				Path:   consoleBasePath + "/validate",
 			},
 		},
 	}
@@ -58,12 +61,16 @@ func (r *comboRouter) managementHandle(data []byte) (any, error) {
 	if err := json.Unmarshal(data, &req); err != nil {
 		return nil, err
 	}
-	path := strings.TrimSuffix(strings.TrimSpace(req.Path), "/")
+	path := strings.TrimSpace(req.Path)
+	if idx := strings.IndexByte(path, '?'); idx >= 0 {
+		path = path[:idx]
+	}
+	path = strings.TrimRight(path, "/")
 
 	switch {
 	case strings.EqualFold(req.Method, http.MethodGet):
 		switch {
-		case path == consoleResourcePath || strings.HasSuffix(path, "/console"):
+		case path == consoleResourcePath || path == "/console":
 			html := strings.ReplaceAll(string(consoleHTML), "__BASE__", consoleBasePath)
 			return pluginapi.ManagementResponse{
 				StatusCode: http.StatusOK,
@@ -73,12 +80,11 @@ func (r *comboRouter) managementHandle(data []byte) (any, error) {
 				},
 				Body: []byte(html),
 			}, nil
-		case path == stateResourcePath || strings.HasSuffix(path, "/api/state") ||
-			path == statusRoutePath || strings.HasSuffix(path, "/status"):
+		case path == statusRoutePath || path == "/status" || path == consoleBasePath+"/status":
 			return r.handleStatus(), nil
 		}
 	case strings.EqualFold(req.Method, http.MethodPost):
-		if path == validatePath || strings.HasSuffix(path, "/api/validate") {
+		if path == validateRoutePath || path == "/validate" || path == consoleBasePath+"/validate" {
 			return handleValidate(req.Body), nil
 		}
 	}

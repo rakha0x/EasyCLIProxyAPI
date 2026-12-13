@@ -96,7 +96,7 @@
 
   <section aria-labelledby="globalTitle">
     <h2 id="globalTitle">Global settings</h2>
-    <p class="hint">Writes go through <span class="mono">PUT /v0/management/config/plugins/configs/model-combo-router</span> so <span class="mono">config.yaml</span> is updated and the plugin reconfigures automatically.</p>
+    <p class="hint">Writes go through <span class="mono">PUT /v8/management/config/plugins/configs/model-combo-router</span> so <span class="mono">config.yaml</span> is updated and the plugin reconfigures automatically.</p>
     <div class="row">
       <label><span>Enabled</span><span class="checkline"><input id="enabled" type="checkbox"> Enable combo routing</span></label>
       <label><span>Priority</span><input id="priority" type="number" step="1" value="0"></label>
@@ -265,12 +265,12 @@ async function load() {
   try {
     let data = null;
     try {
-      data = await fetchJSON("/v0/resource" + BASE + "/api/state");
+      data = await fetchJSON("/v0/management" + BASE + "/status");
     } catch (e) {
-      // Fall back to the core config endpoint (also returns conflicts etc).
-      data = await fetchJSON("/v0/management/config/plugins/configs/model-combo-router");
+      // Fall back to the core v8 config endpoint.
+      data = await fetchJSON("/v8/management/config/plugins/configs/model-combo-router");
       if (data && data.value) data = data.value;
-      if (!data.candidates) data.candidates = state.candidates;
+      if (data && !data.candidates) data.candidates = state.candidates;
     }
     state = normalizeLoaded(data || {});
     loadedSnapshot = JSON.stringify(state);
@@ -621,13 +621,13 @@ async function save() {
   $("saveBtn").disabled = true;
   showBanner("Validating & saving…", "info");
   try {
-    const valRes = await fetchJSON("/v0/resource" + BASE + "/api/validate", {
+    const valRes = await fetchJSON("/v0/management" + BASE + "/validate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(cfg),
     });
     const toSave = (valRes && valRes.config) ? valRes.config : cfg;
-    const res = await fetch("/v0/management/config/plugins/configs/model-combo-router", {
+    const res = await fetch("/v8/management/config/plugins/configs/model-combo-router", {
       method: "PUT",
       credentials: "same-origin",
       headers: authHeaders({ "Content-Type": "application/json" }),
