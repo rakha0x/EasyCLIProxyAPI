@@ -50,6 +50,9 @@
   input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; }
   .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
   .row > label { flex: 1 1 160px; }
+  /* Same explicit height for text/select/number so they line up in a row;
+     native control heights otherwise differ (select arrow, number spinners). */
+  .row > label > input, .row > label > select { height: 34px; line-height: 1.2; }
   .grow { flex: 1; }
   button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); padding: 6px 12px; }
   button:hover { filter: brightness(1.08); }
@@ -63,10 +66,18 @@
   .combo-card:not(.open) .combo-head { margin-bottom: 0; }
   .combo-head .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
   .icon-btn { padding: 4px 8px; line-height: 1; }
-  .combo-card:not(.open) .combo-body { display: none; }
+  /* Animated expand/collapse: grid-rows trick (0fr -> 1fr) animates height
+     without needing a measured pixel height. Inner wrapper clips overflow. */
+  .combo-body-wrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .28s ease; }
+  .combo-card.open .combo-body-wrap { grid-template-rows: 1fr; }
+  .combo-body-inner { overflow: hidden; min-height: 0; opacity: 0; visibility: hidden; transition: opacity .22s ease, visibility 0s linear .28s; }
+  .combo-card.open .combo-body-inner { opacity: 1; visibility: visible; transition: opacity .28s ease; }
+  @media (prefers-reduced-motion: reduce) {
+    .combo-body-wrap, .combo-body-inner, .combo-toggle .caret-icon { transition: none; }
+  }
   .combo-head .idx { font-family: var(--mono); color: var(--muted); font-size: 12px; }
   .combo-toggle { background: none; border: none; color: var(--text); font-weight: 700; font-size: 14px; padding: 4px 2px; cursor: pointer; display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .combo-toggle .caret-icon { color: var(--muted); font-size: 11px; transition: transform .15s; }
+  .combo-toggle .caret-icon { color: var(--muted); font-size: 11px; transition: transform .28s ease; display: inline-block; }
   .combo-card.open .combo-toggle .caret-icon { transform: rotate(90deg); }
   .combo-summary { color: var(--muted); font-size: 12px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .models li.dragging { opacity: .45; }
@@ -380,7 +391,12 @@ function renderCombos() {
     const idx = el("span", "idx", "#" + (ci + 1));
     head.appendChild(idx);
 
+    const bodyWrap = el("div", "combo-body-wrap");
+    if (!isOpen) bodyWrap.setAttribute("aria-hidden", "true");
+    const bodyInner = el("div", "combo-body-inner");
     const body = el("div", "combo-body");
+    bodyInner.appendChild(body);
+    bodyWrap.appendChild(bodyInner);
 
     const toggle = el("button", "combo-toggle");
     toggle.type = "button";
@@ -398,6 +414,8 @@ function renderCombos() {
         c.classList.toggle("open", o);
         const t = c.querySelector(".combo-toggle");
         if (t) t.setAttribute("aria-expanded", o ? "true" : "false");
+        const w = c.querySelector(".combo-body-wrap");
+        if (w) { if (o) w.removeAttribute("aria-hidden"); else w.setAttribute("aria-hidden", "true"); }
       });
     };
     card.addEventListener("click", (e) => {
@@ -448,7 +466,7 @@ function renderCombos() {
     upBtn.addEventListener("click", (e) => { e.stopPropagation(); swapCombos(ci, ci - 1); });
     const downBtn = el("button", "icon-btn", "↓"); downBtn.type = "button"; downBtn.title = "Move down"; downBtn.setAttribute("aria-label", "Move down");
     downBtn.addEventListener("click", (e) => { e.stopPropagation(); swapCombos(ci, ci + 1); });
-    const delBtn = el("button", "danger icon-btn", "🗑"); delBtn.type = "button"; delBtn.title = "Delete combo"; delBtn.setAttribute("aria-label", "Delete combo");
+    const delBtn = el("button", "danger icon-btn", "×"); delBtn.type = "button"; delBtn.title = "Delete combo"; delBtn.setAttribute("aria-label", "Delete combo");
     delBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       if (!confirm("Delete combo \"" + (combo.name || ("#" + (ci + 1))) + "\"?")) return;
@@ -702,7 +720,7 @@ function renderCombos() {
     addRow.appendChild(addBtn); addRow.appendChild(addPicker);
     modelsWrap.appendChild(addRow);
     body.appendChild(modelsWrap);
-    card.appendChild(body);
+    card.appendChild(bodyWrap);
 
     els.comboList.appendChild(card);
   });
