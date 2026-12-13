@@ -1,0 +1,45 @@
+# Build context exclusions — keeps `docker compose build` fast and prevents
+# unrelated file churn (caches, dist tarballs, VCS) from busting layer cache.
+# NOTE: patterns here must NOT exclude anything a Dockerfile COPY needs:
+#   package.json bun.lock index.html vite.config.js tsconfig.json src/ public/
+#   docs/themes/custom-theme.example.json core-version.txt
+#   plugins/model-combo-router/{*.go,go.mod,go.sum,manifest.json,web/}
+#   plugins/acp-responses/codex-acp-instructions.md
+#   src/services/{deepSeekHarnessSchema,claudeDesktopModelRules}.json
+#   src-tauri/ deploy/
+
+# VCS / editor / OS
+.git
+.git/**
+.github
+.vscode
+.idea
+.DS_Store
+
+# Node / frontend build artefacts (rebuilt inside the image)
+node_modules
+**/node_modules
+dist
+coverage
+
+# Rust build artefacts (rebuilt inside the image; 1.4 GB locally)
+src-tauri/target
+**/target
+
+# Go plugin build artefacts (dist tarball is a local release artifact)
+plugins/*/dist
+plugins/*/.build
+
+# Local state / binaries / misc (never needed in the image)
+cpa-core
+bin-work
+bin-web
+portable-app.json
+*.log
+*.tmp
+agent_docs
+misc
+
+# Tauri generated + workspace cache
+src-tauri/gen
+src-tauri/.ws-cache
