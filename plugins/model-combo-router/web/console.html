@@ -59,7 +59,10 @@
   .combo-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; background: var(--surface2); margin-bottom: 12px; }
   .combo-card.open { border-color: var(--accent); }
   .combo-head { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .combo-card:not(.open) { cursor: pointer; }
   .combo-card:not(.open) .combo-head { margin-bottom: 0; }
+  .combo-head .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+  .icon-btn { padding: 4px 8px; line-height: 1; }
   .combo-card:not(.open) .combo-body { display: none; }
   .combo-head .idx { font-family: var(--mono); color: var(--muted); font-size: 12px; }
   .combo-toggle { background: none; border: none; color: var(--text); font-weight: 700; font-size: 14px; padding: 4px 2px; cursor: pointer; display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -193,10 +196,10 @@ function authHeaders(extra) {
 }
 
 let state = { enabled: true, priority: 0, combos: [], fallback: null, candidates: [] };
-// Accordion state: indexes of combos the user has opened. Empty set = first
-// combo open by default (renderCombos falls back when size===0). Clicking the
-// header toggles membership; delete/swap re-renders keep remaining indexes.
-const expandedCombos = new Set();
+// Accordion state: index of the single combo currently expanded, or -1 when
+// all collapsed. Default is collapsed (-1); opening one combo closes the
+// previously open one. Stored as a plain number variable (not a Set).
+let expandedCombo = -1;
 let loadedSnapshot = null;
 
 function esc(s) {
@@ -328,6 +331,18 @@ function candidateOptions() {
   return state.candidates.slice();
 }
 
+// Display-only: hide the "openai-compatible-" routing prefix in the UI.
+// e.g. provider "openai-compatible-agnes-ai" shows as "agnes-ai".
+// The stored/saved provider value is NEVER changed by this helper.
+function displayProvider(p) {
+  const s = String(p || "");
+  return s.startsWith("openai-compatible-") ? s.slice("openai-compatible-".length) : s;
+}
+function displayTarget(provider, model) {
+  const p = displayProvider(provider);
+  return (p || model) ? ((p || "") + "/" + (model || "")) : "";
+}
+
 function updateSaveHint() {
   els.saveHint.textContent = loadedSnapshot && JSON.stringify(collectFromDOM()) !== loadedSnapshot
     ? "Unsaved changes" : "";
@@ -358,7 +373,7 @@ function renderCombos() {
   list.forEach((combo, ci) => {
     const card = el("div", "combo-card");
     card.dataset.index = String(ci);
-    const isOpen = expandedCombos.has(ci) || expandedCombos.size === 0;
+    const isOpen = expandedCombo === ci;
     if (isOpen) card.classList.add("open");
 
     const head = el("div", "combo-head");
@@ -373,27 +388,43 @@ function renderCombos() {
     const caretIcon = el("span", "caret-icon", "▶"); toggle.appendChild(caretIcon);
     const toggleName = el("span", null, combo.name || "(unnamed combo)"); toggleName.title = combo.name || "";
     toggle.appendChild(toggleName);
-    toggle.addEventListener("click", () => {
-      const nowOpen = !card.classList.contains("open");
-      if (nowOpen) expandedCombos.add(ci); else expandedCombos.delete(ci);
-      card.classList.toggle("open", nowOpen);
-      toggle.setAttribute("aria-expanded", nowOpen ? "true" : "false");
+    // Whole-card click target while collapsed: clicking anywhere on the card
+    // (except action buttons, which stop propagation) toggles this combo.
+    const setOpen = (open) => {
+      expandedCombo = open ? ci : -1;
+      els.comboList.querySelectorAll(".combo-card").forEach((c) => {
+        const idx = Number(c.dataset.index);
+        const o = idx === expandedCombo;
+        c.classList.toggle("open", o);
+        const t = c.querySelector(".combo-toggle");
+        if (t) t.setAttribute("aria-expanded", o ? "true" : "false");
+      });
+    };
+    card.addEventListener("click", (e) => {
+      if (card.classList.contains("open")) return;
+      if (e.target.closest(".actions, button, input, select, textarea, a")) return;
+      setOpen(true);
     });
+    toggle.addEventListener("click", (e) => { e.stopPropagation(); setOpen(expandedCombo !== ci); });
     toggle.addEventListener("mousedown", (e) => e.stopPropagation());
     head.appendChild(toggle);
 
     const summary = el("span", "combo-summary");
-    const first3 = (combo.models || []).slice(0, 3).map((m) => (m.provider || "") + "/" + (m.model || "")).filter(Boolean);
+    const first3 = (combo.models || []).slice(0, 3).map((m) => { const d = displayTarget(m.provider || "", m.model || ""); return d === "/" ? "" : d; }).filter(Boolean);
     const more = (combo.models || []).length > 3 ? " +" + ((combo.models || []).length - 3) + " more" : "";
     summary.textContent = (combo.strategy || "fallback") + " · sticky " + (combo.sticky_limit || 1) + (first3.length ? " · " + first3.join(", ") + more : (combo.models || []).length ? " · " + (combo.models || []).length + " model(s)" : " · no models");
     summary.style.color = "var(--muted)";
     head.appendChild(summary);
 
+    const fieldsRow = el("div", "row");
+    fieldsRow.style.flexWrap = "nowrap";
+    body.appendChild(fieldsRow);
+
     const nameLabel = el("label"); nameLabel.className = "grow";
     const nameSpan = el("span", null, "Combo name"); nameLabel.appendChild(nameSpan);
     const nameInput = inp("text"); nameInput.placeholder = "premium-coding"; nameInput.value = combo.name || "";
     nameInput.addEventListener("input", () => { combo.name = nameInput.value; toggleName.textContent = combo.name || "(unnamed combo)"; toggleName.title = combo.name || ""; syncDraft(); });
-    nameLabel.appendChild(nameInput); body.appendChild(nameLabel);
+    nameLabel.appendChild(nameInput); fieldsRow.appendChild(nameLabel);
 
     const stratLabel = el("label"); const stratSpan = el("span", null, "Strategy"); stratLabel.appendChild(stratSpan);
     const stratSel = document.createElement("select");
@@ -402,24 +433,31 @@ function renderCombos() {
     });
     stratSel.value = combo.strategy === "round-robin" ? "round-robin" : "fallback";
     stratSel.addEventListener("change", () => { combo.strategy = stratSel.value; summary.textContent = (combo.strategy || "fallback") + " · sticky " + (combo.sticky_limit || 1) + (first3.length ? " · " + first3.join(", ") + more : (combo.models || []).length ? " · " + (combo.models || []).length + " model(s)" : " · no models"); syncDraft(); });
-    stratLabel.appendChild(stratSel); body.appendChild(stratLabel);
+    stratSel.style.flex = "0 0 160px";
+    stratLabel.appendChild(stratSel); fieldsRow.appendChild(stratLabel);
 
     const stickyLabel = el("label"); stickyLabel.appendChild(el("span", null, "Sticky limit"));
     const stickyInp = inp("number"); stickyInp.min = "1"; stickyInp.step = "1";
     stickyInp.value = String(combo.sticky_limit || 1);
     stickyInp.addEventListener("input", () => { combo.sticky_limit = parseInt(stickyInp.value, 10) || 1; summary.textContent = (combo.strategy || "fallback") + " · sticky " + (combo.sticky_limit || 1) + (first3.length ? " · " + first3.join(", ") + more : (combo.models || []).length ? " · " + (combo.models || []).length + " model(s)" : " · no models"); syncDraft(); });
-    stickyLabel.appendChild(stickyInp); body.appendChild(stickyLabel);
+    stickyInp.style.flex = "0 0 110px";
+    stickyLabel.appendChild(stickyInp); fieldsRow.appendChild(stickyLabel);
 
-    const upBtn = el("button", null, "↑"); upBtn.type = "button"; upBtn.title = "Move up";
-    upBtn.addEventListener("click", () => { swapCombos(ci, ci - 1); });
-    const downBtn = el("button", null, "↓"); downBtn.type = "button"; downBtn.title = "Move down";
-    downBtn.addEventListener("click", () => { swapCombos(ci, ci + 1); });
-    const delBtn = el("button", "danger", "Delete"); delBtn.type = "button";
-    delBtn.addEventListener("click", () => {
+    const actions = el("div", "actions");
+    const upBtn = el("button", "icon-btn", "↑"); upBtn.type = "button"; upBtn.title = "Move up"; upBtn.setAttribute("aria-label", "Move up");
+    upBtn.addEventListener("click", (e) => { e.stopPropagation(); swapCombos(ci, ci - 1); });
+    const downBtn = el("button", "icon-btn", "↓"); downBtn.type = "button"; downBtn.title = "Move down"; downBtn.setAttribute("aria-label", "Move down");
+    downBtn.addEventListener("click", (e) => { e.stopPropagation(); swapCombos(ci, ci + 1); });
+    const delBtn = el("button", "danger icon-btn", "🗑"); delBtn.type = "button"; delBtn.title = "Delete combo"; delBtn.setAttribute("aria-label", "Delete combo");
+    delBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       if (!confirm("Delete combo \"" + (combo.name || ("#" + (ci + 1))) + "\"?")) return;
-      state.combos.splice(ci, 1); window.__mcrDraftCombos = state.combos; renderCombos(); updateSaveHint();
+      state.combos.splice(ci, 1);
+      if (expandedCombo >= state.combos.length) expandedCombo = -1;
+      window.__mcrDraftCombos = state.combos; renderCombos(); updateSaveHint();
     });
-    head.appendChild(upBtn); head.appendChild(downBtn); head.appendChild(delBtn);
+    actions.appendChild(upBtn); actions.appendChild(downBtn); actions.appendChild(delBtn);
+    head.appendChild(actions);
     card.appendChild(head);
 
     const err = el("div", "field-err"); err.dataset.comboErr = String(ci); body.appendChild(err);
@@ -440,7 +478,7 @@ function renderCombos() {
       li.appendChild(el("span", "order", String(mi + 1)));
 
       const pm = el("div", "pm");
-      const provInp = inp("text"); provInp.placeholder = "provider"; provInp.value = m.provider || "";
+      const provInp = inp("text"); provInp.placeholder = "provider"; provInp.value = displayProvider(m.provider || ""); provInp.title = m.provider || "";
       const modInp = inp("text"); modInp.placeholder = "model"; modInp.value = m.model || "";
 
       // Searchable custom picker (grouped by provider) replacing <datalist>:
@@ -449,16 +487,33 @@ function renderCombos() {
       const picker = el("div", "picker");
       const combined = inp("text"); combined.className = "mono";
       combined.placeholder = "Search provider/model…";
-      combined.value = (m.provider || m.model) ? ((m.provider || "") + "/" + (m.model || "")) : "";
+      combined.value = displayTarget(m.provider || "", m.model || "");
+      combined.title = (m.provider || m.model) ? ((m.provider || "") + "/" + (m.model || "")) : "";
       combined.setAttribute("autocomplete", "off");
       const menu = el("div", "menu");
       const caret = el("button", "caret", "▾"); caret.type = "button"; caret.title = "Browse candidates"; caret.setAttribute("tabindex", "-1");
       picker.appendChild(combined); picker.appendChild(caret); picker.appendChild(menu);
 
+      // Targets already present in THIS combo (case-insensitive provider/model).
+      // Dropdowns must not offer them again — duplicates are rejected by the
+      // server anyway ("duplicate target"). The current row's own value is
+      // excluded from the exclusion so re-picking/searching it stays possible.
+      const usedTargets = () => {
+        const used = new Map();
+        (combo.models || []).forEach((mm, idx) => {
+          const p = String(mm.provider || "").trim(); const md = String(mm.model || "").trim();
+          if (!p || !md || idx === mi) return;
+          used.set((p + "/" + md).toLowerCase(), true);
+        });
+        return used;
+      };
       const groupedCandidates = () => {
+        const used = usedTargets();
         const groups = new Map();
         candidateOptions().forEach((c) => {
-          const s = String(c); const sl = s.indexOf("/");
+          const s = String(c);
+          if (used.has(s.toLowerCase())) return;
+          const sl = s.indexOf("/");
           const prov = sl >= 0 ? s.slice(0, sl) : "(no provider)";
           const mod = sl >= 0 ? s.slice(sl + 1) : s;
           if (!groups.has(prov)) groups.set(prov, []);
@@ -475,11 +530,11 @@ function renderCombos() {
         groupedCandidates().forEach((g) => {
           const items = g.items.filter((it) => !q || it.full.toLowerCase().includes(q) || it.model.toLowerCase().includes(q));
           if (!items.length) return;
-          menu.appendChild(el("div", "group-head", g.provider));
+          menu.appendChild(el("div", "group-head", displayProvider(g.provider)));
           items.forEach((it) => {
             const idx = flat.length; flat.push(it.full);
             const opt = el("div", "opt");
-            const ps = el("span", "prov", g.provider + "/"); const ms = el("span", null, it.model);
+            const ps = el("span", "prov", displayProvider(g.provider) + "/"); const ms = el("span", null, it.model);
             opt.appendChild(ps); opt.appendChild(ms);
             opt.dataset.value = it.full; opt.dataset.idx = String(idx);
             opt.addEventListener("mousedown", (e) => { e.preventDefault(); pick(it.full); });
@@ -494,10 +549,12 @@ function renderCombos() {
       const openMenu = () => { renderMenu(combined.value); picker.classList.add("open"); };
       const closeMenu = () => { picker.classList.remove("open"); activeIdx = -1; };
       const pick = (full) => {
+        if (usedTargets().has(String(full).toLowerCase())) { showBanner("Target \"" + full + "\" is already in this combo.", "error"); closeMenu(); return; }
         const sl = full.indexOf("/");
         m.provider = sl >= 0 ? full.slice(0, sl) : "";
         m.model = sl >= 0 ? full.slice(sl + 1) : full;
-        provInp.value = m.provider; modInp.value = m.model; combined.value = full;
+        provInp.value = displayProvider(m.provider); provInp.title = m.provider;
+        modInp.value = m.model; combined.value = displayTarget(m.provider, m.model); combined.title = full;
         closeMenu(); syncDraft(); combined.focus();
       };
       const setActive = (n) => {
@@ -525,8 +582,8 @@ function renderCombos() {
       caret.addEventListener("mousedown", (e) => { e.preventDefault(); picker.classList.contains("open") ? closeMenu() : openMenu(); combined.focus(); });
 
       const sep = el("span", "small", "/");
-      provInp.addEventListener("input", () => { m.provider = provInp.value; combined.value = (m.provider ? m.provider + "/" : "") + (m.model || ""); syncDraft(); });
-      modInp.addEventListener("input", () => { m.model = modInp.value; combined.value = (m.provider ? m.provider + "/" : "") + (m.model || ""); syncDraft(); });
+      provInp.addEventListener("input", () => { m.provider = provInp.value; provInp.title = m.provider; combined.value = displayTarget(m.provider, m.model); combined.title = (m.provider ? m.provider + "/" : "") + (m.model || ""); syncDraft(); });
+      modInp.addEventListener("input", () => { m.model = modInp.value; combined.value = displayTarget(m.provider, m.model); combined.title = (m.provider ? m.provider + "/" : "") + (m.model || ""); syncDraft(); });
       provInp.style.maxWidth = "160px"; modInp.style.maxWidth = "220px";
 
       pm.appendChild(picker);
@@ -591,7 +648,16 @@ function renderCombos() {
     const addMenu = el("div", "menu");
     const addCaret = el("button", "caret", "▾"); addCaret.type = "button"; addCaret.title = "Browse candidates"; addCaret.setAttribute("tabindex", "-1");
     addPicker.appendChild(addInp); addPicker.appendChild(addCaret); addPicker.appendChild(addMenu);
+    const usedAddTargets = () => {
+      const used = new Set();
+      (combo.models || []).forEach((mm) => {
+        const p = String(mm.provider || "").trim(); const md = String(mm.model || "").trim();
+        if (p && md) used.add((p + "/" + md).toLowerCase());
+      });
+      return used;
+    };
     const addPick = (full) => {
+      if (usedAddTargets().has(String(full).toLowerCase())) { showBanner("Target \"" + full + "\" is already in this combo.", "error"); addPicker.classList.remove("open"); return; }
       const slash = full.indexOf("/");
       const prov = slash >= 0 ? full.slice(0, slash) : "";
       const mod = slash >= 0 ? full.slice(slash + 1) : full;
@@ -603,9 +669,12 @@ function renderCombos() {
     const renderAddMenu = (filter) => {
       const q = String(filter || "").trim().toLowerCase();
       addMenu.textContent = "";
+      const used = usedAddTargets();
       const groups = new Map();
       candidateOptions().forEach((c) => {
-        const s = String(c); const sl = s.indexOf("/");
+        const s = String(c);
+        if (used.has(s.toLowerCase())) return;
+        const sl = s.indexOf("/");
         const prov = sl >= 0 ? s.slice(0, sl) : "(no provider)";
         const mod = sl >= 0 ? s.slice(sl + 1) : s;
         if (!groups.has(prov)) groups.set(prov, []);
@@ -616,10 +685,10 @@ function renderCombos() {
         const vis = items.filter((it) => !q || it.full.toLowerCase().includes(q) || it.model.toLowerCase().includes(q))
           .sort((x, y) => x.model.localeCompare(y.model));
         if (!vis.length) return; any = true;
-        addMenu.appendChild(el("div", "group-head", prov));
+        addMenu.appendChild(el("div", "group-head", displayProvider(prov)));
         vis.forEach((it) => {
           const opt = el("div", "opt");
-          opt.appendChild(el("span", "prov", prov + "/")); opt.appendChild(el("span", null, it.model));
+          opt.appendChild(el("span", "prov", displayProvider(prov) + "/")); opt.appendChild(el("span", null, it.model));
           opt.addEventListener("mousedown", (e) => { e.preventDefault(); addPick(it.full); });
           addMenu.appendChild(opt);
         });
@@ -818,6 +887,7 @@ async function save() {
 $("addComboBtn").addEventListener("click", () => {
   state.combos = state.combos || [];
   state.combos.push({ name: "", strategy: "fallback", sticky_limit: 1, models: [{ provider: "", model: "" }] });
+  expandedCombo = state.combos.length - 1;
   window.__mcrDraftCombos = state.combos;
   renderCombos(); updateSaveHint();
   const inputs = els.comboList.querySelectorAll('input[type="text"]');
