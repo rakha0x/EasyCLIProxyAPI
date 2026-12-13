@@ -354,3 +354,67 @@ fallback:
 		t.Fatal("restored defaults must cover 499 and 429")
 	}
 }
+
+func TestConcurrencySlotsAboveEightAndBusyLimit(t *testing.T) {
+	started := make(chan struct{}, defaultMaxConcurrency)
+	release := make(chan struct{})
+
+	router := newComboRouter(func(method string, data []byte) ([]byte, error) {
+		switch method {
+		case pluginabi.MethodHostAuthModels:
+			return []byte(`{"credentials":[]}`), nil
+		case pluginabi.MethodHostModelExecute:
+			started <- struct{}{}
+			<-release
+			return json.Marshal(pluginapi.HostModelExecutionResponse{
+				StatusCode: 200,
+				Body:       []byte(`{"id":"ok"}`),
+			})
+		default:
+			return nil, nil
+		}
+	})
+	router.config = configuration{
+		Enabled: true,
+		Combos: []combo{{
+			Name:     "scout",
+			Strategy: "fallback",
+			Models:   []comboTarget{{Provider: "p", Model: "m"}},
+		}},
+	}
+
+	reqBytes, err := json.Marshal(rpcExecutorRequest{
+		ExecutorRequest: pluginapi.ExecutorRequest{
+			Model:   "scout",
+			Payload: []byte(`{"model":"scout"}`),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	errs := make(chan error, defaultMaxConcurrency)
+	for i := 0; i < defaultMaxConcurrency; i++ {
+		go func() {
+			_, errExec := router.execute(reqBytes)
+			errs <- errExec
+		}()
+	}
+
+	for i := 0; i < defaultMaxConcurrency; i++ {
+		<-started
+	}
+
+	_, errBusy := router.execute(reqBytes)
+	if errBusy == nil || errBusy.Error() != "model-combo-router is busy" {
+		close(release)
+		t.Fatalf("expected busy error when all %d slots are occupied, got %v", defaultMaxConcurrency, errBusy)
+	}
+
+	close(release)
+	for i := 0; i < defaultMaxConcurrency; i++ {
+		if errExec := <-errs; errExec != nil {
+			t.Fatalf("unexpected error from concurrent execute: %v", errExec)
+		}
+	}
+}

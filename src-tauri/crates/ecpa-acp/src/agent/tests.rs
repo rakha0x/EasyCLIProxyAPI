@@ -170,3 +170,22 @@ fn abandon_account_only_drops_target_sessions_and_live_counts_deduplicate() {
     let counts_after = sessions.live_counts_by_account();
     assert_eq!((counts_after.get("acc-a"), counts_after.get("acc-b")), (None, Some(&1)));
 }
+
+#[test]
+fn chat_identity_for_model_handles_foreign_and_switched_models() {
+    let sessions = Sessions::default();
+    let (live, cancel, _) = mk_live("acc-a", Protocol::Chat, Instant::now() + TOOL_WAIT, BTreeMap::new(), Vec::new());
+    let model = live.turn.lock().unwrap().identity.model.clone();
+    sessions.0.lock().unwrap().insert("call_live".into(), live.clone());
+
+    assert_eq!(sessions.chat_identity_for_model("call_live", &model).unwrap().unwrap().id, "acc-a");
+    assert!(sessions.chat_identity_for_model("call_foreign", &model).unwrap().is_none());
+    assert!(sessions.chat_identity_for_model("call_live", "other-model").unwrap().is_none());
+
+    live.turn.lock().unwrap().expires = Instant::now() - Duration::from_secs(1);
+    assert!(sessions.chat_identity_for_model("call_live", &model).unwrap().is_none());
+
+    live.turn.lock().unwrap().expires = Instant::now() + TOOL_WAIT;
+    cancel.store(true, Ordering::Release);
+    assert!(sessions.chat_identity_for_model("call_live", &model).unwrap().is_none());
+}

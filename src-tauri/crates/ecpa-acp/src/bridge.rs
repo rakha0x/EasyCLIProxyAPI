@@ -1163,8 +1163,20 @@ async fn parse_bridge_request(
         }
     } else { None };
     let chat_identity = if !native {
-        completion.results.first().and_then(|t| t["tool_call_id"].as_str())
-            .map(|id| state.agents.chat_identity(id)).transpose().map_err(|e| error(StatusCode::BAD_REQUEST, e))?
+        match completion.results.first().and_then(|t| t["tool_call_id"].as_str()) {
+            Some(id) => match state.agents.chat_identity_for_model(id, &completion.model)
+                .map_err(|e| error(StatusCode::SERVICE_UNAVAILABLE, e))?
+            {
+                Some(account) => Some(account),
+                None => {
+                    // Foreign-provider, different-model, or expired tool call:
+                    // replay the full serialized transcript in completion.prompt into a fresh ACP session.
+                    completion.results.clear();
+                    None
+                }
+            },
+            None => None,
+        }
     } else { None };
     if native && previous.is_none() && history_match.is_none() && !completion.results.is_empty() {
         return Err(error(StatusCode::BAD_REQUEST, "A live ACP function output requires previous_response_id"));

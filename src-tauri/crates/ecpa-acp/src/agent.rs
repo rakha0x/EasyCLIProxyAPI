@@ -188,14 +188,20 @@ impl Sessions {
         Ok(Context { identity: turn.identity.clone(), pending: turn.expected.last().cloned() })
     }
 
-    pub fn chat_identity(&self, id: &str) -> Result<request_pool::AccountRoute, String> {
+    pub fn chat_identity_for_model(&self, id: &str, model: &str) -> Result<Option<request_pool::AccountRoute>, String> {
         let sessions = self.0.lock().map_err(|_| "Agent sessions unavailable")?;
-        let live = sessions.get(id).ok_or("Unknown or expired ACP tool call; restart this agent turn")?;
+        let Some(live) = sessions.get(id) else {
+            return Ok(None);
+        };
         let turn = live.turn.lock().map_err(|_| "Agent session unavailable")?;
-        if turn.identity.protocol != Protocol::Chat || live.cancel.load(Ordering::Acquire) || Instant::now() >= turn.expires {
-            return Err("Unknown or expired ACP tool call; restart this agent turn".into());
+        if turn.identity.protocol == Protocol::Chat
+            && turn.identity.model == model
+            && !live.cancel.load(Ordering::Acquire)
+            && Instant::now() < turn.expires
+        {
+            return Ok(Some(turn.identity.account.clone()));
         }
-        Ok(turn.identity.account.clone())
+        Ok(None)
     }
 
     pub fn history_match(

@@ -19,7 +19,10 @@ import (
 
 type hostCaller func(string, []byte) ([]byte, error)
 
-const pluginIdentifier = "model-combo-router"
+const (
+	pluginIdentifier      = "model-combo-router"
+	defaultMaxConcurrency = 64
+)
 
 type rotationState struct {
 	index    int
@@ -80,7 +83,7 @@ type comboRouter struct {
 func newComboRouter(call hostCaller) *comboRouter {
 	return &comboRouter{
 		call:      call,
-		slots:     make(chan struct{}, 8),
+		slots:     make(chan struct{}, defaultMaxConcurrency),
 		rotation:  map[string]*rotationState{},
 		cooldowns: newCooldownStore(),
 	}
