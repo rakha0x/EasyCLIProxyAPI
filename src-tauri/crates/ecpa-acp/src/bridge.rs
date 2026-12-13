@@ -851,7 +851,7 @@ pub(super) fn tool_text(message: &Value) -> Result<String, String> {
 }
 
 fn plan_prompt(messages: &[Value], ignored: &mut Vec<&'static str>, policy: PromptProfile) -> Result<(Vec<PromptBlock>, String), String> {
-    let (mut turns, mut system, mut pending) = (Vec::new(), Vec::new(), BTreeSet::new());
+    let (mut turns, mut system, mut pending, mut has_tool_history) = (Vec::new(), Vec::new(), BTreeSet::new(), false);
     for (i, message) in messages.iter().enumerate() {
         let role = message["role"].as_str().unwrap_or("");
         match role {
@@ -861,6 +861,7 @@ fn plan_prompt(messages: &[Value], ignored: &mut Vec<&'static str>, policy: Prom
         }
         let mut blocks = message_content(message, role, ignored).map_err(|e| format!("messages[{i}]: {e}"))?;
         if role == "tool" {
+            has_tool_history = true;
             let id = message["tool_call_id"].as_str().ok_or("role 'tool' requires tool_call_id")?;
             if !pending.remove(id) { return Err("role 'tool' references an unknown or duplicate tool_call_id".into()); }
             let text = blocks.first().and_then(PromptBlock::as_text).unwrap_or_default();
@@ -894,7 +895,7 @@ fn plan_prompt(messages: &[Value], ignored: &mut Vec<&'static str>, policy: Prom
     if last["role"] != "user" && last["role"] != "tool" {
         return Err("the last message must be from the user or a tool result".into());
     }
-    let prompt = if turns.len() == 1 {
+    let mut prompt = if turns.len() == 1 {
         turns.pop().unwrap().1
     } else {
         let mut out = Vec::new();
@@ -907,6 +908,15 @@ fn plan_prompt(messages: &[Value], ignored: &mut Vec<&'static str>, policy: Prom
         }
         out
     };
+    if has_tool_history {
+        let sep = match policy { PromptProfile::FirstTurnContext => "\n", PromptProfile::Append => "\n\n" };
+        let note = if last["role"] == "tool" {
+            format!("{sep}[Continuation note: The conversation above occurred in a prior turn or model session. Every preceding Tool call has already executed with its output shown in the corresponding Tool result. Continue directly from the latest Tool result without repeating already-completed tool calls unless new data is required.]")
+        } else {
+            format!("{sep}[Continuation note: Earlier turns and tool results above are completed prior conversation context. Use them directly and respond to the latest User message without repeating already-completed tool calls unless needed.]")
+        };
+        push_text(&mut prompt, &note);
+    }
     let system = system.join("\n\n");
     if !prompt_size_ok(&prompt, system.len()) { return Err("ACP prompt and system instructions exceed 16 MiB".into()); }
     Ok((prompt, system))

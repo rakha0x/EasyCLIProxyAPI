@@ -939,6 +939,27 @@ fn multi_turn_history_is_flattened_into_one_prompt() {
 }
 
 #[test]
+fn tool_history_appends_continuation_framing() {
+    let trailing_tool = with_fields(request(false), json!({"messages":[
+        {"role":"user","content":"check status"},
+        {"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_status","arguments":"{}"}}]},
+        {"role":"tool","tool_call_id":"call_1","content":"OK"}
+    ]}));
+    let prompt_tool = parse_completion(&trailing_tool, &models()).unwrap().prompt[0].as_text().unwrap().to_string();
+    assert!(prompt_tool.contains("Continue directly from the latest Tool result without repeating already-completed tool calls"));
+
+    let trailing_user = with_fields(request(false), json!({"messages":[
+        {"role":"user","content":"check status"},
+        {"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_status","arguments":"{}"}}]},
+        {"role":"tool","tool_call_id":"call_1","content":"OK"},
+        {"role":"assistant","content":"Status is OK."},
+        {"role":"user","content":"summarize"}
+    ]}));
+    let prompt_user = parse_completion(&trailing_user, &models()).unwrap().prompt[0].as_text().unwrap().to_string();
+    assert!(prompt_user.contains("respond to the latest User message without repeating already-completed tool calls"));
+}
+
+#[test]
 fn history_must_end_with_a_user_turn() {
     let value = with_fields(request(false), json!({"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]}));
     assert!(parse_completion(&value, &models()).err().unwrap().contains("the last message must be from the user"));
