@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Combos — model-combo-router</title>
+<style>
+  :root {
+    --radius: 8px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1117; --surface: #1a1d27; --surface2: #222634; --border: #2e3348;
+      --text: #e6e9f0; --muted: #9aa3b2; --accent: #5b8def; --danger: #e5534b;
+      --ok: #3fb68b; --input-bg: #131722;
+    }
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f7f9; --surface: #ffffff; --surface2: #eef1f6; --border: #d5dae3;
+      --text: #1a1d27; --muted: #5c667a; --accent: #2b6cb0; --danger: #c53030;
+      --ok: #2f855a; --input-bg: #ffffff;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1117; --surface: #1a1d27; --surface2: #222634; --border: #2e3348;
+    --text: #e6e9f0; --muted: #9aa3b2; --accent: #5b8def; --danger: #e5534b;
+    --ok: #3fb68b; --input-bg: #131722;
+  }
+  :root[data-theme="light"] {
+    --bg: #f6f7f9; --surface: #ffffff; --surface2: #eef1f6; --border: #d5dae3;
+    --text: #1a1d27; --muted: #5c667a; --accent: #2b6cb0; --danger: #c53030;
+    --ok: #2f855a; --input-bg: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
+  header { padding: 16px 20px; border-bottom: 1px solid var(--border); background: var(--surface); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  .spacer { flex: 1; }
+  main { max-width: 880px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 20px; }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  section h2 { margin: 0 0 4px; font-size: 15px; }
+  section .hint { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  label > span { font-weight: 600; }
+  input, select, textarea { font: inherit; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+  .row > label { flex: 1 1 160px; }
+  .grow { flex: 1; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); padding: 6px 12px; }
+  button:hover { filter: brightness(1.08); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--danger); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .combo-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; background: var(--surface2); margin-bottom: 12px; }
+  .combo-head { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .combo-head .idx { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+  .models { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .models li { display: flex; gap: 6px; align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+  .models li .order { font-family: var(--mono); color: var(--muted); width: 20px; text-align: center; }
+  .models li input, .models li select { font-family: var(--mono); font-size: 13px; padding: 4px 6px; }
+  .models li .pm { flex: 1; display: flex; gap: 6px; }
+  .banner { padding: 10px 14px; border-radius: var(--radius); font-size: 13px; display: none; }
+  .banner.show { display: block; }
+  .banner.error { background: #e5534b22; border: 1px solid var(--danger); color: var(--danger); }
+  .banner.ok { background: #3fb68b22; border: 1px solid var(--ok); color: var(--ok); }
+  .banner.info { background: var(--surface2); border: 1px solid var(--border); color: var(--muted); }
+  .field-err { color: var(--danger); font-size: 12px; margin-top: 4px; display: none; }
+  .field-err.show { display: block; }
+  .mono { font-family: var(--mono); }
+  .small { font-size: 12px; color: var(--muted); }
+  .checkline { flex-direction: row !important; align-items: center; gap: 8px !important; font-size: 13px !important; color: var(--text) !important; }
+  .checkline input { width: 16px; height: 16px; }
+  .savebar { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); padding: 12px 20px; display: flex; gap: 10px; align-items: center; }
+  .empty { color: var(--muted); text-align: center; padding: 20px; border: 1px dashed var(--border); border-radius: var(--radius); }
+  kbd { font-family: var(--mono); background: var(--surface2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Model Combos</h1>
+    <div class="sub">model-combo-router · fallback &amp; round-robin routing</div>
+  </div>
+  <div class="spacer"></div>
+  <button id="themeBtn" type="button">Toggle theme</button>
+  <button id="reloadBtn" type="button">Reload</button>
+</header>
+
+<main>
+  <div id="banner" class="banner" role="status"></div>
+
+  <section aria-labelledby="globalTitle">
+    <h2 id="globalTitle">Global settings</h2>
+    <p class="hint">Writes go through <span class="mono">PUT /v0/management/config/plugins/configs/model-combo-router</span> so <span class="mono">config.yaml</span> is updated and the plugin reconfigures automatically.</p>
+    <div class="row">
+      <label><span>Enabled</span><span class="checkline"><input id="enabled" type="checkbox"> Enable combo routing</span></label>
+      <label><span>Priority</span><input id="priority" type="number" step="1" value="0"></label>
+    </div>
+    <div id="enabledErr" class="field-err"></div>
+  </section>
+
+  <section aria-labelledby="fallbackTitle">
+    <h2 id="fallbackTitle">Fallback policy</h2>
+    <p class="hint">When enabled, empty status lists are invalid — the server fills defaults on empty. Keep both lists populated.</p>
+    <div class="row">
+      <label><span>Fallback enabled</span><span class="checkline"><input id="fbEnabled" type="checkbox"> Retry next candidate on failure</span></label>
+      <label><span>Cooldown (seconds)</span><input id="fbCooldown" type="number" min="0" step="1"></label>
+      <label><span>Timeout (seconds, 0 = off)</span><input id="fbTimeout" type="number" min="0" max="3600" step="1"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="grow"><span>Fallback on status (comma-separated)</span><input id="fbOn" type="text" class="mono" placeholder="401, 403, 408, 409, 429, 499, 500, 502, 503, 504"></label>
+      <label class="grow"><span>No fallback on status (comma-separated)</span><input id="fbOff" type="text" class="mono" placeholder="400, 404, 422"></label>
+    </div>
+    <div id="fbErr" class="field-err"></div>
+  </section>
+
+  <section aria-labelledby="combosTitle">
+    <h2 id="combosTitle">Combos</h2>
+    <p class="hint">Each combo is a named list of <span class="mono">provider/model</span> candidates tried in order (or rotated). Max 32 per combo. Names are case-insensitively unique; <span class="mono">auto</span> is reserved.</p>
+    <div id="comboList"></div>
+    <div id="comboEmpty" class="empty">No combos yet. Click “Add combo” to create one.</div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button id="addComboBtn" type="button">+ Add combo</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="candTitle">
+    <h2 id="candTitle">Candidates</h2>
+    <p class="hint">Provider/model pairs reported by the host catalog. You can also type a provider/model manually when the combo is empty or a custom target is needed.</p>
+    <div id="candList" class="mono small">Loading…</div>
+  </section>
+</main>
+
+<div class="savebar">
+  <button id="saveBtn" class="primary" type="button">Save configuration</button>
+  <button id="resetBtn" type="button">Reset to loaded values</button>
+  <span id="saveHint" class="small"></span>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const els = {
+  enabled: $("enabled"), priority: $("priority"),
+  fbEnabled: $("fbEnabled"), fbCooldown: $("fbCooldown"), fbTimeout: $("fbTimeout"),
+  fbOn: $("fbOn"), fbOff: $("fbOff"),
+  comboList: $("comboList"), comboEmpty: $("comboEmpty"),
+  banner: $("banner"), fbErr: $("fbErr"), enabledErr: $("enabledErr"),
+  candList: $("candList"), saveHint: $("saveHint"),
+};
+
+const RAW_BASE = "__BASE__";
+const BASE = RAW_BASE === "__" + "BASE__" ? "/plugins/model-combo-router" : RAW_BASE;
+const DEFAULT_FALLBACK_ON = [401,403,408,409,429,499,500,502,503,504];
+const DEFAULT_NO_FALLBACK_ON = [400,404,422];
+
+function authHeaders(extra) {
+  const h = Object.assign({ "Accept": "application/json" }, extra || {});
+  try {
+    const raw = localStorage.getItem("cli-proxy-auth");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const key = parsed && (parsed.managementKey || (parsed.state && parsed.state.managementKey));
+      if (typeof key === "string" && key.trim()) {
+        h["Authorization"] = "Bearer " + key.trim();
+      }
+    }
+  } catch (_) {}
+  return h;
+}
+
+let state = { enabled: true, priority: 0, combos: [], fallback: null, candidates: [] };
+let loadedSnapshot = null;
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function text(node, value) { node.textContent = value == null ? "" : String(value); }
+
+function showBanner(msg, kind) {
+  if (!msg) { els.banner.className = "banner"; els.banner.textContent = ""; return; }
+  els.banner.className = "banner show " + (kind || "info");
+  els.banner.textContent = msg;
+}
+function showErr(el, msg) {
+  if (!msg) { el.className = "field-err"; el.textContent = ""; return; }
+  el.className = "field-err show"; el.textContent = msg;
+}
+
+function parseStatusList(raw) {
+  const t = String(raw ?? "").trim();
+  if (!t) return [];
+  const parts = t.split(/[,\s]+/).filter(Boolean);
+  const out = [];
+  for (const p of parts) {
+    if (!/^\d+$/.test(p)) return null;
+    out.push(Number(p));
+  }
+  return out;
+}
+function fmtStatusList(list) { return (list || []).join(", "); }
+
+// ---------- theme ----------
+(function initTheme() {
+  try {
+    const saved = localStorage.getItem("mcr-theme");
+    if (saved === "dark" || saved === "light") document.documentElement.dataset.theme = saved;
+  } catch (_) {}
+  $("themeBtn").addEventListener("click", () => {
+    const cur = document.documentElement.dataset.theme;
+    const next = cur === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("mcr-theme", next); } catch (_) {}
+  });
+})();
+
+// ---------- data loading ----------
+function normalizeLoaded(d) {
+  const fb = d.fallback || {};
+  return {
+    enabled: !!d.enabled,
+    priority: Number.isFinite(d.priority) ? d.priority : 0,
+    combos: (Array.isArray(d.combos) ? d.combos : []).map((c) => ({
+      name: String(c.name ?? ""),
+      strategy: String(c.strategy || "fallback"),
+      sticky_limit: Number.isFinite(c.sticky_limit) && c.sticky_limit > 0 ? c.sticky_limit : 1,
+      models: (Array.isArray(c.models) ? c.models : []).map((m) => ({
+        provider: String(m.provider ?? ""),
+        model: String(m.model ?? ""),
+      })),
+    })),
+    fallback: {
+      enabled: fb.enabled !== false,
+      cooldown_seconds: Number.isFinite(fb.cooldown_seconds) ? fb.cooldown_seconds : 60,
+      timeout_seconds: Number.isFinite(fb.timeout_seconds) ? fb.timeout_seconds : 60,
+      fallback_on_status: Array.isArray(fb.fallback_on_status) ? fb.fallback_on_status.slice() : DEFAULT_FALLBACK_ON.slice(),
+      no_fallback_on_status: Array.isArray(fb.no_fallback_on_status) ? fb.no_fallback_on_status.slice() : DEFAULT_NO_FALLBACK_ON.slice(),
+    },
+    candidates: Array.isArray(d.candidates) ? d.candidates.map(String) : [],
+  };
+}
+
+async function fetchJSON(url, opts) {
+  const options = Object.assign({ credentials: "same-origin" }, opts || {});
+  options.headers = authHeaders(options.headers);
+  const res = await fetch(url, options);
+  const txt = await res.text();
+  let data = null;
+  try { data = txt ? JSON.parse(txt) : null; } catch (_) {}
+  if (!res.ok) {
+    const msg = (data && (data.error || data.message)) || ("HTTP " + res.status);
+    throw new Error(msg);
+  }
+  return data;
+}
+
+async function load() {
+  showBanner("Loading configuration…", "info");
+  $("saveBtn").disabled = true;
+  try {
+    let data = null;
+    try {
+      data = await fetchJSON("/v0/resource" + BASE + "/api/state");
+    } catch (e) {
+      // Fall back to the core config endpoint (also returns conflicts etc).
+      data = await fetchJSON("/v0/management/config/plugins/configs/model-combo-router");
+      if (data && data.value) data = data.value;
+      if (!data.candidates) data.candidates = state.candidates;
+    }
+    state = normalizeLoaded(data || {});
+    loadedSnapshot = JSON.stringify(state);
+    renderAll();
+    showBanner("Loaded. " + state.combos.length + " combo(s), " + state.candidates.length + " candidate(s).", "ok");
+  } catch (e) {
+    showBanner("Failed to load: " + e.message + " — check management access, then reload.", "error");
+    // Keep empty editable state so the page is usable offline.
+    if (!state.fallback) {
+      state = normalizeLoaded({});
+      renderAll();
+    }
+  } finally {
+    $("saveBtn").disabled = false;
+  }
+}
+
+function renderAll() {
+  els.enabled.checked = state.enabled;
+  els.priority.value = String(state.priority);
+  const fb = state.fallback;
+  els.fbEnabled.checked = fb.enabled;
+  els.fbCooldown.value = String(fb.cooldown_seconds);
+  els.fbTimeout.value = String(fb.timeout_seconds);
+  els.fbOn.value = fmtStatusList(fb.fallback_on_status);
+  els.fbOff.value = fmtStatusList(fb.no_fallback_on_status);
+  renderCandidates();
+  renderCombos();
+  updateSaveHint();
+}
+
+function renderCandidates() {
+  if (!state.candidates.length) {
+    els.candList.textContent = "No candidates reported by the host catalog (manual provider/model entry still works).";
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  state.candidates.forEach((c, i) => {
+    const div = document.createElement("div");
+    div.textContent = c;
+    frag.appendChild(div);
+  });
+  els.candList.textContent = "";
+  els.candList.appendChild(frag);
+}
+
+function candidateOptions() {
+  return state.candidates.slice();
+}
+
+function updateSaveHint() {
+  els.saveHint.textContent = loadedSnapshot && JSON.stringify(collectFromDOM()) !== loadedSnapshot
+    ? "Unsaved changes" : "";
+}
+
+// ---------- combos rendering (all user strings via textContent / value) ----------
+function el(tag, cls, txt) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (txt != null) n.textContent = txt;
+  return n;
+}
+function inp(type, cls) {
+  const n = document.createElement("input");
+  n.type = type; if (cls) n.className = cls;
+  return n;
+}
+
+function renderCombos() {
+  const combos = collectFromDOM({ silent: true }).combos.length
+    ? (window.__mcrDraftCombos || state.combos)
+    : state.combos;
+  // Use live state (kept in sync on input) as source of truth.
+  const list = window.__mcrDraftCombos || state.combos;
+  els.comboEmpty.style.display = list.length ? "none" : "";
+  els.comboList.textContent = "";
+  list.forEach((combo, ci) => {
+    const card = el("div", "combo-card");
+    card.dataset.index = String(ci);
+
+    const head = el("div", "combo-head");
+    const idx = el("span", "idx", "#" + (ci + 1));
+    head.appendChild(idx);
+
+    const nameLabel = el("label"); nameLabel.className = "grow";
+    const nameSpan = el("span", null, "Combo name"); nameLabel.appendChild(nameSpan);
+    const nameInput = inp("text"); nameInput.placeholder = "premium-coding"; nameInput.value = combo.name || "";
+    nameInput.addEventListener("input", () => { combo.name = nameInput.value; syncDraft(); });
+    nameLabel.appendChild(nameInput); head.appendChild(nameLabel);
+
+    const stratLabel = el("label"); const stratSpan = el("span", null, "Strategy"); stratLabel.appendChild(stratSpan);
+    const stratSel = document.createElement("select");
+    ["fallback", "round-robin"].forEach((s) => {
+      const o = document.createElement("option"); o.value = s; o.textContent = s; stratSel.appendChild(o);
+    });
+    stratSel.value = combo.strategy === "round-robin" ? "round-robin" : "fallback";
+    stratSel.addEventListener("change", () => { combo.strategy = stratSel.value; syncDraft(); });
+    stratLabel.appendChild(stratSel); head.appendChild(stratLabel);
+
+    const stickyLabel = el("label"); stickyLabel.appendChild(el("span", null, "Sticky limit"));
+    const stickyInp = inp("number"); stickyInp.min = "1"; stickyInp.step = "1";
+    stickyInp.value = String(combo.sticky_limit || 1);
+    stickyInp.addEventListener("input", () => { combo.sticky_limit = parseInt(stickyInp.value, 10) || 1; syncDraft(); });
+    stickyLabel.appendChild(stickyInp); head.appendChild(stickyLabel);
+
+    const upBtn = el("button", null, "↑"); upBtn.type = "button"; upBtn.title = "Move up";
+    upBtn.addEventListener("click", () => { swapCombos(ci, ci - 1); });
+    const downBtn = el("button", null, "↓"); downBtn.type = "button"; downBtn.title = "Move down";
+    downBtn.addEventListener("click", () => { swapCombos(ci, ci + 1); });
+    const delBtn = el("button", "danger", "Delete"); delBtn.type = "button";
+    delBtn.addEventListener("click", () => {
+      if (!confirm("Delete combo \"" + (combo.name || ("#" + (ci + 1))) + "\"?")) return;
+      state.combos.splice(ci, 1); window.__mcrDraftCombos = state.combos; renderCombos(); updateSaveHint();
+    });
+    head.appendChild(upBtn); head.appendChild(downBtn); head.appendChild(delBtn);
+    card.appendChild(head);
+
+    const err = el("div", "field-err"); err.dataset.comboErr = String(ci); card.appendChild(err);
+
+    // models
+    const modelsWrap = el("div");
+    modelsWrap.appendChild(el("div", "small", "Models (in fallback order) — pick from candidates or type manually:"));
+    const ul = el("ul", "models");
+    const models = combo.models || [];
+    models.forEach((m, mi) => {
+      const li = el("li");
+      li.appendChild(el("span", "order", String(mi + 1)));
+
+      const pm = el("div", "pm");
+      // Provider input + model input; datalist offers candidates.
+      const provInp = inp("text"); provInp.placeholder = "provider"; provInp.value = m.provider || "";
+      const modInp = inp("text"); modInp.placeholder = "model"; modInp.value = m.model || "";
+
+      const dlId = "cand-" + ci + "-" + mi;
+      const dl = document.createElement("datalist"); dl.id = dlId;
+      candidateOptions().forEach((c) => {
+        const o = document.createElement("option"); o.value = c; o.textContent = c; dl.appendChild(o);
+      });
+      pm.appendChild(dl);
+      // A combined "provider/model" picker input for convenience
+      const combined = inp("text"); combined.className = "grow mono";
+      combined.placeholder = "provider/model";
+      combined.setAttribute("list", dlId);
+      combined.value = (m.provider || m.model) ? ((m.provider || "") + "/" + (m.model || "")) : "";
+      combined.addEventListener("input", () => {
+        const v = combined.value;
+        const slash = v.indexOf("/");
+        if (slash >= 0) {
+          m.provider = v.slice(0, slash); m.model = v.slice(slash + 1);
+          provInp.value = m.provider; modInp.value = m.model;
+        } else {
+          // treat as model-only until a slash appears; keep raw in model field
+          m.provider = provInp.value; m.model = v;
+          modInp.value = v;
+        }
+        syncDraft();
+      });
+      const sep = el("span", "small", "/");
+      provInp.addEventListener("input", () => { m.provider = provInp.value; combined.value = (m.provider ? m.provider + "/" : "") + (m.model || ""); syncDraft(); });
+      modInp.addEventListener("input", () => { m.model = modInp.value; combined.value = (m.provider ? m.provider + "/" : "") + (m.model || ""); syncDraft(); });
+      provInp.style.maxWidth = "160px"; modInp.style.maxWidth = "220px";
+
+      pm.appendChild(combined);
+      pm.appendChild(sep);
+      pm.appendChild(provInp);
+      pm.appendChild(modInp);
+      li.appendChild(pm);
+
+      const up = el("button", null, "↑"); up.type = "button"; up.title = "Move up";
+      up.addEventListener("click", () => { swapModel(combo, mi, mi - 1); });
+      const dn = el("button", null, "↓"); dn.type = "button"; dn.title = "Move down";
+      dn.addEventListener("click", () => { swapModel(combo, mi, mi + 1); });
+      const rm = el("button", "danger", "×"); rm.type = "button"; rm.title = "Remove";
+      rm.addEventListener("click", () => { combo.models.splice(mi, 1); renderCombos(); updateSaveHint(); });
+      li.appendChild(up); li.appendChild(dn); li.appendChild(rm);
+      ul.appendChild(li);
+    });
+    modelsWrap.appendChild(ul);
+
+    const addRow = el("div", null);
+    addRow.style.cssText = "display:flex;gap:8px;margin-top:8px;align-items:center";
+    const addBtn = el("button", null, "+ Add model"); addBtn.type = "button";
+    addBtn.addEventListener("click", () => {
+      if ((combo.models || []).length >= 32) { showBanner("Combo \"" + (combo.name || "") + "\" already has 32 models (max).", "error"); return; }
+      combo.models = combo.models || [];
+      combo.models.push({ provider: "", model: "" });
+      renderCombos(); updateSaveHint();
+    });
+    const addSel = document.createElement("select"); addSel.className = "grow";
+    const ph = document.createElement("option"); ph.value = ""; ph.textContent = "— pick a candidate —"; addSel.appendChild(ph);
+    candidateOptions().forEach((c) => {
+      const o = document.createElement("option"); o.value = c; o.textContent = c; addSel.appendChild(o);
+    });
+    addSel.addEventListener("change", () => {
+      const v = addSel.value; if (!v) return;
+      const slash = v.indexOf("/");
+      const prov = slash >= 0 ? v.slice(0, slash) : "";
+      const mod = slash >= 0 ? v.slice(slash + 1) : v;
+      combo.models = combo.models || [];
+      combo.models.push({ provider: prov, model: mod });
+      addSel.value = "";
+      renderCombos(); updateSaveHint();
+    });
+    addRow.appendChild(addBtn); addRow.appendChild(addSel);
+    modelsWrap.appendChild(addRow);
+    card.appendChild(modelsWrap);
+
+    els.comboList.appendChild(card);
+  });
+}
+
+function syncDraft() {
+  window.__mcrDraftCombos = state.combos;
+  updateSaveHint();
+}
+function swapCombos(a, b) {
+  if (b < 0 || b >= state.combos.length) return;
+  const t = state.combos[a]; state.combos[a] = state.combos[b]; state.combos[b] = t;
+  window.__mcrDraftCombos = state.combos; renderCombos(); updateSaveHint();
+}
+function swapModel(combo, a, b) {
+  if (b < 0 || b >= combo.models.length) return;
+  const t = combo.models[a]; combo.models[a] = combo.models[b]; combo.models[b] = t;
+  renderCombos(); updateSaveHint();
+}
+
+function collectFromDOM(opts) {
+  opts = opts || {};
+  const priority = parseInt(els.priority.value, 10);
+  const fbOn = parseStatusList(els.fbOn.value);
+  const fbOff = parseStatusList(els.fbOff.value);
+  const payload = {
+    enabled: els.enabled.checked,
+    priority: Number.isFinite(priority) ? priority : 0,
+    combos: (window.__mcrDraftCombos || state.combos).map((c) => ({
+      name: String(c.name || "").trim(),
+      strategy: String(c.strategy || "fallback"),
+      sticky_limit: Number.isFinite(c.sticky_limit) && c.sticky_limit > 0 ? Math.floor(c.sticky_limit) : 1,
+      models: (c.models || []).map((m) => ({
+        provider: String(m.provider || "").trim(),
+        model: String(m.model || "").trim(),
+      })),
+    })),
+    fallback: {
+      enabled: els.fbEnabled.checked,
+      cooldown_seconds: parseInt(els.fbCooldown.value, 10),
+      timeout_seconds: parseInt(els.fbTimeout.value, 10),
+    },
+  };
+  if (fbOn !== null) payload.fallback.fallback_on_status = fbOn;
+  if (fbOff !== null) payload.fallback.no_fallback_on_status = fbOff;
+  return payload;
+}
+
+// ---------- validation (mirrors config.go) ----------
+function validate(cfg) {
+  const errors = [];
+  // fallback status codes
+  const checkCodes = (field, codes) => {
+    if (!Array.isArray(codes)) return;
+    for (const code of codes) {
+      if (!Number.isInteger(code) || code < 100 || code > 599) errors.push(field + " contains invalid HTTP status " + code + ".");
+    }
+  };
+  if (cfg.fallback) {
+    checkCodes("fallback.fallback_on_status", cfg.fallback.fallback_on_status);
+    checkCodes("fallback.no_fallback_on_status", cfg.fallback.no_fallback_on_status);
+    if (!Number.isFinite(cfg.fallback.cooldown_seconds) || cfg.fallback.cooldown_seconds < 0) {
+      errors.push("fallback.cooldown_seconds must be >= 0.");
+    }
+    if (!Number.isFinite(cfg.fallback.timeout_seconds) || cfg.fallback.timeout_seconds < 0 || cfg.fallback.timeout_seconds > 3600) {
+      errors.push("fallback.timeout_seconds must be 0 (disabled) or 1..3600.");
+    }
+    if (cfg.fallback.enabled) {
+      if (!Array.isArray(cfg.fallback.fallback_on_status) || cfg.fallback.fallback_on_status.length === 0) {
+        errors.push("fallback.fallback_on_status must not be empty when fallback is enabled (empty means server defaults; refusing to silently change policy).");
+      }
+      if (!Array.isArray(cfg.fallback.no_fallback_on_status) || cfg.fallback.no_fallback_on_status.length === 0) {
+        errors.push("fallback.no_fallback_on_status must not be empty when fallback is enabled.");
+      }
+    }
+  }
+  if (!cfg.enabled) return errors;
+
+  const seen = new Set();
+  cfg.combos.forEach((c, i) => {
+    const prefix = "combos[" + i + "] (" + (c.name || "unnamed") + ")";
+    if (!c.name || c.name !== c.name.trim() || c.name.length > 128) {
+      errors.push(prefix + ": name required, max 128 characters, no leading/trailing whitespace.");
+    }
+    if (c.name.toLowerCase() === "auto") errors.push(prefix + ": name \"auto\" is reserved by the kernel.");
+    const lower = c.name.toLowerCase();
+    if (seen.has(lower)) errors.push(prefix + ": duplicates combo name \"" + c.name + "\".");
+    seen.add(lower);
+    if (c.strategy !== "fallback" && c.strategy !== "round-robin") {
+      errors.push(prefix + ": strategy must be fallback or round-robin.");
+    }
+    if (!c.models || c.models.length === 0) errors.push(prefix + ": requires at least one model.");
+    if (c.models && c.models.length > 32) errors.push(prefix + ": allows at most 32 models.");
+    const dup = new Set();
+    (c.models || []).forEach((m) => {
+      if (!m.provider || !m.model) errors.push(prefix + ": targets require provider and model.");
+      if (m.model && c.name && m.model.toLowerCase() === c.name.toLowerCase()) {
+        errors.push(prefix + ": target model must not equal the combo name (recursion).");
+      }
+      const key = (m.provider + "/" + m.model).toLowerCase();
+      if (dup.has(key)) errors.push(prefix + ": duplicates target \"" + m.provider + "/" + m.model + "\".");
+      dup.add(key);
+    });
+  });
+  return errors;
+}
+
+// ---------- save ----------
+async function save() {
+  showErr(els.fbErr, ""); showErr(els.enabledErr, "");
+  const cfg = collectFromDOM();
+  // Normalize: never emit empty lists when fallback enabled.
+  if (cfg.fallback && cfg.fallback.enabled) {
+    if (!cfg.fallback.fallback_on_status || cfg.fallback.fallback_on_status.length === 0) {
+      cfg.fallback.fallback_on_status = DEFAULT_FALLBACK_ON.slice();
+    }
+    if (!cfg.fallback.no_fallback_on_status || cfg.fallback.no_fallback_on_status.length === 0) {
+      cfg.fallback.no_fallback_on_status = DEFAULT_NO_FALLBACK_ON.slice();
+    }
+  }
+  // Strip parse failures explicitly so user sees a clear error.
+  if (cfg.fallback.fallback_on_status === undefined || cfg.fallback.no_fallback_on_status === undefined) {
+    showErr(els.fbErr, "Status lists must be comma-separated integers (100–599).");
+    showBanner("Fix the fallback status lists, then save again.", "error");
+    return;
+  }
+  const errors = validate(cfg);
+  if (errors.length) {
+    showErr(els.fbErr, errors.join(" "));
+    showBanner(errors.join("\n"), "error");
+    // Also surface per-combo errors inline
+    document.querySelectorAll("[data-combo-err]").forEach((n) => { n.className = "field-err"; n.textContent = ""; });
+    cfg.combos.forEach((c, i) => {
+      const node = document.querySelector('[data-combo-err="' + i + '"]');
+      if (!node) return;
+      const mine = errors.filter((e) => e.startsWith("combos[" + i + "]"));
+      if (mine.length) { node.className = "field-err show"; node.textContent = mine.join(" "); }
+    });
+    return;
+  }
+
+  $("saveBtn").disabled = true;
+  showBanner("Validating & saving…", "info");
+  try {
+    const valRes = await fetchJSON("/v0/resource" + BASE + "/api/validate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cfg),
+    });
+    const toSave = (valRes && valRes.config) ? valRes.config : cfg;
+    const res = await fetch("/v0/management/config/plugins/configs/model-combo-router", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(toSave),
+    });
+    const txt = await res.text();
+    let data = null; try { data = txt ? JSON.parse(txt) : null; } catch (_) {}
+    if (!res.ok) {
+      const msg = (data && (data.error || data.message)) || txt || ("HTTP " + res.status);
+      throw new Error(String(msg).slice(0, 500));
+    }
+    showBanner("Saved. Configuration updated via the core management API.", "ok");
+    // Refresh loaded snapshot from server response if present, else reload.
+    if (data && (data.combos !== undefined || data.enabled !== undefined)) {
+      state = normalizeLoaded(Object.assign({}, data, { candidates: state.candidates }));
+    } else {
+      state = normalizeLoaded(Object.assign({}, cfg, { candidates: state.candidates }));
+    }
+    loadedSnapshot = JSON.stringify(collectFromDOM());
+    window.__mcrDraftCombos = state.combos;
+    renderAll();
+    updateSaveHint();
+  } catch (e) {
+    showBanner("Save failed: " + e.message, "error");
+  } finally {
+    $("saveBtn").disabled = false;
+  }
+}
+
+// ---------- events ----------
+$("addComboBtn").addEventListener("click", () => {
+  state.combos = state.combos || [];
+  state.combos.push({ name: "", strategy: "fallback", sticky_limit: 1, models: [{ provider: "", model: "" }] });
+  window.__mcrDraftCombos = state.combos;
+  renderCombos(); updateSaveHint();
+  const inputs = els.comboList.querySelectorAll('input[type="text"]');
+  if (inputs[0]) inputs[0].focus();
+});
+$("saveBtn").addEventListener("click", save);
+$("resetBtn").addEventListener("click", () => { load(); });
+$("reloadBtn").addEventListener("click", () => { load(); });
+[els.enabled, els.priority, els.fbEnabled, els.fbCooldown, els.fbTimeout, els.fbOn, els.fbOff].forEach((n) => {
+  n.addEventListener("input", updateSaveHint);
+  n.addEventListener("change", updateSaveHint);
+});
+
+// Initial draft reference
+window.__mcrDraftCombos = state.combos;
+load();
+</script>
+</body>
+</html>

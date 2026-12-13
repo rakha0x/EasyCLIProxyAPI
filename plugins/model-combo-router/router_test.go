@@ -362,7 +362,7 @@ func TestConcurrencySlotsAboveEightAndBusyLimit(t *testing.T) {
 	router := newComboRouter(func(method string, data []byte) ([]byte, error) {
 		switch method {
 		case pluginabi.MethodHostAuthModels:
-			return []byte(`{"credentials":[]}`), nil
+			return catalogFor("p/m"), nil
 		case pluginabi.MethodHostModelExecute:
 			started <- struct{}{}
 			<-release

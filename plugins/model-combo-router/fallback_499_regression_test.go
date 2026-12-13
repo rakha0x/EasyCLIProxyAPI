@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"sync"
 	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
@@ -80,11 +81,14 @@ fallback:
   timeout_seconds: 1
 `
 	calls := 0
+	var callsMu sync.Mutex
 	router := configuredCombo(t, combo, func(method string, data []byte) ([]byte, error) {
 		if method == pluginabi.MethodHostAuthModels {
 			return catalogFor("a/first", "b/second"), nil
 		}
+		callsMu.Lock()
 		calls++
+		callsMu.Unlock()
 		var req hostExecCall
 		_ = json.Unmarshal(data, &req)
 		if req.Model == "first" {
@@ -101,15 +105,19 @@ fallback:
 	})
 	result, err := router.dispatch(pluginabi.MethodExecutorExecute, exec)
 	if err != nil {
+		callsMu.Lock()
 		t.Fatalf("expected fallback success, got err=%v (calls=%d)", err, calls)
+		callsMu.Unlock()
 	}
 	resp, ok := result.(pluginapi.ExecutorResponse)
 	if !ok || string(resp.Payload) != `{"ok":true}` {
 		t.Fatalf("expected #2 payload, got %+v", result)
 	}
+	callsMu.Lock()
 	if calls != 2 {
 		t.Fatalf("expected fallback to #2 (calls=2), got calls=%d", calls)
 	}
+	callsMu.Unlock()
 }
 
 func TestExecuteTimeoutDisabledStillWaits(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -41,6 +42,7 @@ func probeCatalog(t *testing.T, call hostCaller) []byte {
 // per candidate index (0 = primary, 1+ = fallback candidate).
 func stubHost(t *testing.T, onExec func(candidate int) (started any, err error), onRead func(candidate int, n int) (chunk any, err error)) (hostCaller, *int) {
 	t.Helper()
+	var mu sync.Mutex
 	execCount := 0
 	readCounts := map[int]int{}
 	must := func(v any) []byte {
@@ -57,17 +59,22 @@ func stubHost(t *testing.T, onExec func(candidate int) (started any, err error),
 				{Provider: "acp", Models: []string{"claude-sonnet-5-5-low", "fallback-model"}},
 			}}), nil
 		case pluginabi.MethodHostModelExecuteStream:
+			mu.Lock()
 			cand := execCount
 			execCount++
+			mu.Unlock()
 			started, err := onExec(cand)
 			if err != nil {
 				return nil, err
 			}
 			return must(started), nil
 		case pluginabi.MethodHostModelStreamRead:
+			mu.Lock()
 			cand := execCount - 1
 			readCounts[cand]++
-			chunk, err := onRead(cand, readCounts[cand])
+			n := readCounts[cand]
+			mu.Unlock()
+			chunk, err := onRead(cand, n)
 			if err != nil {
 				return nil, err
 			}

@@ -160,6 +160,10 @@ func (r *comboRouter) dispatch(method string, data []byte) (any, error) {
 		return r.executeStream(data)
 	case pluginabi.MethodExecutorCountTokens:
 		return pluginapi.ExecutorResponse{Payload: []byte(`{"input_tokens":0}`)}, nil
+	case pluginabi.MethodManagementRegister:
+		return r.managementRegister(), nil
+	case pluginabi.MethodManagementHandle:
+		return r.managementHandle(data)
 	default:
 		return nil, fmt.Errorf("unsupported method %s", method)
 	}
