@@ -157,3 +157,40 @@ fallback:
 		t.Fatalf("expected no fallback (calls=1), got calls=%d", calls)
 	}
 }
+
+func TestSingleModelComboSkipsTimeout(t *testing.T) {
+	combo := `enabled: true
+combos:
+  - name: single
+    models:
+      - {provider: a, model: only}
+fallback:
+  enabled: true
+  timeout_seconds: 1
+`
+	calls := 0
+	router := configuredCombo(t, combo, func(method string, data []byte) ([]byte, error) {
+		if method == pluginabi.MethodHostAuthModels {
+			return catalogFor("a/only"), nil
+		}
+		calls++
+		time.Sleep(1500 * time.Millisecond)
+		body, _ := json.Marshal(pluginapi.HostModelExecutionResponse{StatusCode: 200, Body: []byte(`{"ok":true}`)})
+		return body, nil
+	})
+	body, _ := json.Marshal(map[string]any{"model": "single"})
+	exec, _ := json.Marshal(rpcExecutorRequest{
+		ExecutorRequest: pluginapi.ExecutorRequest{Model: "single", SourceFormat: "openai", Format: "openai", OriginalRequest: body},
+	})
+	result, err := router.dispatch(pluginabi.MethodExecutorExecute, exec)
+	if err != nil {
+		t.Fatalf("single-model combo must not time out: err=%v", err)
+	}
+	resp, ok := result.(pluginapi.ExecutorResponse)
+	if !ok || string(resp.Payload) != `{"ok":true}` {
+		t.Fatalf("expected payload, got %+v", result)
+	}
+	if calls != 1 {
+		t.Fatalf("expected 1 call, got %d", calls)
+	}
+}

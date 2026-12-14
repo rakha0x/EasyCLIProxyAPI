@@ -1323,6 +1323,15 @@ async fn handle_inner(app: ecpa_core::runtime::AppHandle, request: Request<Incom
         let resumed = match agent_identity.as_ref() {
             Some(id) => match state.agents.resume(&request, id, parsed.continuation.as_deref()) {
                 Ok(s) => s,
+                Err(msg) if !native && parsed.continuation.is_none() && (msg.contains("expired ACP continuation") || msg.contains("continuation expired")) => {
+                    for result in &request.results {
+                        if let Some(call_id) = result["tool_call_id"].as_str() {
+                            state.agents.abandon(call_id);
+                        }
+                    }
+                    eprintln!("ACP chat continuation expired/missing, falling back to fresh session: {msg}");
+                    None
+                }
                 Err(msg) => return error(StatusCode::BAD_REQUEST, msg),
             },
             None => None,

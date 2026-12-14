@@ -2492,3 +2492,21 @@ async fn real_cpa_native_profile(policy: PromptProfile) {
     let _ = std::fs::remove_dir_all(plugins_dir);
     harness.finish(result).await;
 }
+
+#[tokio::test]
+async fn chat_completions_recovers_from_stale_pending_tool_turn() {
+    let srv = TestServer::start("fake-image-cli", PromptProfile::Append, spawn_fake).await;
+    let tools = json!([{"type":"function","function":{"name":"echo_tool","parameters":{"type":"object"}}}]);
+    let recovered = srv.post("/v1/chat/completions", &json!({
+        "model": "acp/test-model",
+        "messages": [
+            {"role":"user","content":"hello"},
+            {"role":"assistant","tool_calls":[{"id":"call_expired_unknown","type":"function","function":{"name":"echo_tool","arguments":"{}"}}]},
+            {"role":"tool","tool_call_id":"call_expired_unknown","content":"TOOL_RESULT"}
+        ],
+        "tools": tools,
+        "stream": false
+    })).send().await.unwrap();
+    assert_eq!(recovered.status(), 200);
+    srv.shutdown().await;
+}

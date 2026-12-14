@@ -111,14 +111,14 @@
   .picker { position: relative; flex: 1; min-width: 200px; }
   .picker input { width: 100%; font-family: var(--mono); font-size: 13px; padding: 6px 28px 6px 8px; }
   .picker .caret { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: none; border: none; padding: 4px; color: var(--muted); cursor: pointer; }
-  .picker .menu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; max-height: 320px; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); z-index: 50; box-shadow: 0 8px 24px rgba(0,0,0,.35); display: none; }
-  .picker.open .menu { display: block; }
-  .picker .group-head { position: sticky; top: 0; background: var(--surface2); color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 6px 10px 4px; border-bottom: 1px solid var(--border); margin-top: 6px; }
-  .picker .group-head:first-child { margin-top: 0; }
-  .picker .opt { padding: 6px 10px 6px 16px; cursor: pointer; font-family: var(--mono); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--border); }
-  .picker .opt:hover, .picker .opt.active { background: var(--surface2); }
-  .picker .opt .prov { color: var(--muted); }
-  .picker .empty-opt { padding: 10px; color: var(--muted); font-size: 12px; text-align: center; }
+  .picker-menu { position: fixed; max-height: 320px; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); z-index: 200; box-shadow: 0 8px 24px rgba(0,0,0,.35); display: none; }
+  .picker-menu.open { display: block; }
+  .picker-menu .group-head { position: sticky; top: 0; background: var(--surface2); color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 6px 10px 4px; border-bottom: 1px solid var(--border); margin-top: 6px; }
+  .picker-menu .group-head:first-child { margin-top: 0; }
+  .picker-menu .opt { padding: 6px 10px 6px 16px; cursor: pointer; font-family: var(--mono); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--border); }
+  .picker-menu .opt:hover, .picker-menu .opt.active { background: var(--surface2); }
+  .picker-menu .opt .prov { color: var(--muted); }
+  .picker-menu .empty-opt { padding: 10px; color: var(--muted); font-size: 12px; text-align: center; }
 </style>
 </head>
 <body>
@@ -373,12 +373,71 @@ function inp(type, cls) {
   return n;
 }
 
+let activeFloatingMenu = null;
+function attachFloatingMenu(anchorEl, menuEl) {
+  menuEl.className = "picker-menu";
+  // Keep input focus when interacting with the menu scrollbar.
+  menuEl.addEventListener("mousedown", (e) => e.preventDefault());
+
+  const position = () => {
+    if (!menuEl.classList.contains("open") || !anchorEl.isConnected) return;
+    const rect = anchorEl.getBoundingClientRect();
+    const gap = 4;
+    const margin = 8;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const spaceBelow = vh - rect.bottom - gap - margin;
+    const spaceAbove = rect.top - gap - margin;
+    const openAbove = spaceBelow < 180 && spaceAbove > spaceBelow;
+    const maxH = Math.max(120, Math.min(320, openAbove ? spaceAbove : spaceBelow));
+    const width = Math.min(rect.width, vw - 2 * margin);
+    const left = Math.max(margin, Math.min(rect.left, vw - width - margin));
+    menuEl.style.left = left + "px";
+    menuEl.style.width = width + "px";
+    menuEl.style.maxHeight = maxH + "px";
+    if (openAbove) {
+      menuEl.style.top = "auto";
+      menuEl.style.bottom = (vh - rect.top + gap) + "px";
+    } else {
+      menuEl.style.bottom = "auto";
+      menuEl.style.top = (rect.bottom + gap) + "px";
+    }
+  };
+
+  const close = () => {
+    menuEl.classList.remove("open");
+    anchorEl.classList.remove("open");
+    if (activeFloatingMenu && activeFloatingMenu.menu === menuEl) activeFloatingMenu = null;
+  };
+
+  const open = () => {
+    if (activeFloatingMenu && activeFloatingMenu.menu !== menuEl) activeFloatingMenu.close();
+    if (menuEl.parentNode !== document.body) document.body.appendChild(menuEl);
+    menuEl.classList.add("open");
+    anchorEl.classList.add("open");
+    activeFloatingMenu = { anchor: anchorEl, menu: menuEl, position, close };
+    position();
+  };
+
+  return { open, close, position };
+}
+
+const syncActiveFloatingMenu = () => {
+  if (!activeFloatingMenu) return;
+  if (!activeFloatingMenu.anchor.isConnected) activeFloatingMenu.close();
+  else activeFloatingMenu.position();
+};
+window.addEventListener("scroll", syncActiveFloatingMenu, true);
+window.addEventListener("resize", syncActiveFloatingMenu);
+
 function renderCombos() {
   // state.combos is always the live source of truth (synced on every input).
   // Never read window.__mcrDraftCombos here as primary: it is only a mirror
   // written by syncDraft()/addCombo; after load() replaces state.combos with a
   // fresh array, a stale mirror would otherwise keep rendering the old (empty)
   // list until the next mutation (e.g. clicking "+ Add combo").
+  if (activeFloatingMenu) activeFloatingMenu.close();
+  document.querySelectorAll("body > .picker-menu").forEach((n) => n.remove());
   const list = state.combos;
   els.comboEmpty.style.display = list.length ? "none" : "";
   els.comboList.textContent = "";
@@ -509,9 +568,10 @@ function renderCombos() {
       combined.value = displayTarget(m.provider || "", m.model || "");
       combined.title = (m.provider || m.model) ? ((m.provider || "") + "/" + (m.model || "")) : "";
       combined.setAttribute("autocomplete", "off");
-      const menu = el("div", "menu");
+      const menu = el("div", "picker-menu");
       const caret = el("button", "caret", "▾"); caret.type = "button"; caret.title = "Browse candidates"; caret.setAttribute("tabindex", "-1");
-      picker.appendChild(combined); picker.appendChild(caret); picker.appendChild(menu);
+      picker.appendChild(combined); picker.appendChild(caret);
+      const floating = attachFloatingMenu(picker, menu);
 
       // Targets already present in THIS combo (case-insensitive provider/model).
       // Dropdowns must not offer them again — duplicates are rejected by the
@@ -565,8 +625,8 @@ function renderCombos() {
         menu._flat = flat;
         return flat;
       };
-      const openMenu = () => { renderMenu(combined.value); picker.classList.add("open"); };
-      const closeMenu = () => { picker.classList.remove("open"); activeIdx = -1; };
+      const openMenu = () => { renderMenu(combined.value); floating.open(); };
+      const closeMenu = () => { floating.close(); activeIdx = -1; };
       const pick = (full) => {
         if (usedTargets().has(String(full).toLowerCase())) { showBanner("Target \"" + full + "\" is already in this combo.", "error"); closeMenu(); return; }
         const sl = full.indexOf("/");
@@ -587,7 +647,7 @@ function renderCombos() {
         const v = combined.value; const slash = v.indexOf("/");
         if (slash >= 0) { m.provider = v.slice(0, slash); m.model = v.slice(slash + 1); provInp.value = m.provider; modInp.value = m.model; }
         else { m.provider = provInp.value; m.model = v; modInp.value = v; }
-        renderMenu(v); picker.classList.add("open"); syncDraft();
+        renderMenu(v); floating.open(); syncDraft();
       });
       combined.addEventListener("keydown", (e) => {
         if (e.key === "ArrowDown") { e.preventDefault(); if (!picker.classList.contains("open")) openMenu(); setActive(activeIdx + 1); }
@@ -664,9 +724,12 @@ function renderCombos() {
     const addPicker = el("div", "picker");
     const addInp = inp("text"); addInp.className = "mono";
     addInp.placeholder = "Search candidate to add…"; addInp.setAttribute("autocomplete", "off");
-    const addMenu = el("div", "menu");
+    const addMenu = el("div", "picker-menu");
     const addCaret = el("button", "caret", "▾"); addCaret.type = "button"; addCaret.title = "Browse candidates"; addCaret.setAttribute("tabindex", "-1");
-    addPicker.appendChild(addInp); addPicker.appendChild(addCaret); addPicker.appendChild(addMenu);
+    addPicker.appendChild(addInp); addPicker.appendChild(addCaret);
+    const addFloating = attachFloatingMenu(addPicker, addMenu);
+    const openAddMenu = () => { renderAddMenu(addInp.value); addFloating.open(); };
+    const closeAddMenu = () => addFloating.close();
     const usedAddTargets = () => {
       const used = new Set();
       (combo.models || []).forEach((mm) => {
@@ -676,13 +739,13 @@ function renderCombos() {
       return used;
     };
     const addPick = (full) => {
-      if (usedAddTargets().has(String(full).toLowerCase())) { showBanner("Target \"" + full + "\" is already in this combo.", "error"); addPicker.classList.remove("open"); return; }
+      if (usedAddTargets().has(String(full).toLowerCase())) { showBanner("Target \"" + full + "\" is already in this combo.", "error"); closeAddMenu(); return; }
       const slash = full.indexOf("/");
       const prov = slash >= 0 ? full.slice(0, slash) : "";
       const mod = slash >= 0 ? full.slice(slash + 1) : full;
       combo.models = combo.models || [];
       combo.models.push({ provider: prov, model: mod });
-      addPicker.classList.remove("open");
+      closeAddMenu();
       renderCombos(); updateSaveHint();
     };
     const renderAddMenu = (filter) => {
@@ -714,10 +777,10 @@ function renderCombos() {
       });
       if (!any) addMenu.appendChild(el("div", "empty-opt", "No candidates match"));
     };
-    addInp.addEventListener("focus", () => { renderAddMenu(addInp.value); addPicker.classList.add("open"); });
-    addInp.addEventListener("input", () => { renderAddMenu(addInp.value); addPicker.classList.add("open"); });
-    addInp.addEventListener("blur", () => setTimeout(() => addPicker.classList.remove("open"), 120));
-    addCaret.addEventListener("mousedown", (e) => { e.preventDefault(); if (!addPicker.classList.contains("open")) { renderAddMenu(addInp.value); addPicker.classList.add("open"); } else addPicker.classList.remove("open"); addInp.focus(); });
+    addInp.addEventListener("focus", openAddMenu);
+    addInp.addEventListener("input", openAddMenu);
+    addInp.addEventListener("blur", () => setTimeout(closeAddMenu, 120));
+    addCaret.addEventListener("mousedown", (e) => { e.preventDefault(); !addPicker.classList.contains("open") ? openAddMenu() : closeAddMenu(); addInp.focus(); });
     addRow.appendChild(addBtn); addRow.appendChild(addPicker);
     modelsWrap.appendChild(addRow);
     body.appendChild(modelsWrap);

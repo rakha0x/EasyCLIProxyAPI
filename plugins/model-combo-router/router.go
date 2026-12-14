@@ -271,7 +271,7 @@ func (r *comboRouter) execute(data []byte) (any, error) {
 	for index, target := range attempts {
 		body := requestBodyForModel(bodyInfo.Body, target.Model)
 		entry := firstNonEmpty(bodyInfo.EntryProtocol, "openai")
-		resp, errCall := r.callHostExecuteWithTimeout(policy, func() (pluginapi.HostModelExecutionResponse, error) {
+		resp, errCall := r.callHostExecuteWithTimeout(attemptTimeout(policy, index < len(attempts)-1), func() (pluginapi.HostModelExecutionResponse, error) {
 			return r.callHostExecute(req.HostCallbackID, req.ExecutorRequest, target, entry, firstNonEmpty(bodyInfo.ResponseProtocol, entry), false, body)
 		})
 		status := responseStatus(resp.StatusCode, errCall)
@@ -379,7 +379,7 @@ func (r *comboRouter) runStream(exec pluginapi.ExecutorRequest, callbackID, plug
 		body := requestBodyForModel(bodyInfo.Body, target.Model)
 		entry := firstNonEmpty(bodyInfo.EntryProtocol, "openai")
 		status, emitted, errForward := r.forwardStream(callbackID, pluginStreamID, target, entry,
-			firstNonEmpty(bodyInfo.ResponseProtocol, entry), body, exec, firstByteTimeout(policy))
+			firstNonEmpty(bodyInfo.ResponseProtocol, entry), body, exec, attemptTimeout(policy, index < len(attempts)-1))
 		if errForward == nil && successStatus(responseStatus(status, nil)) {
 			return nil
 		}
@@ -592,6 +592,15 @@ func mustMarshal(value any) []byte {
 	return data
 }
 
+// attemptTimeout disables the fallback timeout on the final (or only)
+// candidate, since there is no next target to fall back to.
+func attemptTimeout(policy fallbackSettings, hasNext bool) time.Duration {
+	if !hasNext {
+		return 0
+	}
+	return firstByteTimeout(policy)
+}
+
 // firstByteTimeout returns how long one candidate may take to produce its first
 // response: the whole attempt for execute, the first payload chunk for streams.
 // Zero or negative disables the deadline.
@@ -609,8 +618,7 @@ func timeoutError(what string, timeout time.Duration) error {
 }
 
 // callHostExecuteWithTimeout bounds one non-streaming attempt.
-func (r *comboRouter) callHostExecuteWithTimeout(policy fallbackSettings, call func() (pluginapi.HostModelExecutionResponse, error)) (pluginapi.HostModelExecutionResponse, error) {
-	timeout := firstByteTimeout(policy)
+func (r *comboRouter) callHostExecuteWithTimeout(timeout time.Duration, call func() (pluginapi.HostModelExecutionResponse, error)) (pluginapi.HostModelExecutionResponse, error) {
 	if timeout <= 0 {
 		return call()
 	}

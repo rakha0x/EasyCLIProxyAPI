@@ -31,6 +31,7 @@ import "C"
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"unsafe"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
@@ -69,7 +70,15 @@ func comboCall(method *C.char, data *C.uint8_t, length C.size_t, result *C.buffe
 	value, err := service.dispatch(C.GoString(method), C.GoBytes(unsafe.Pointer(data), C.int(length)))
 	var encoded []byte
 	if err != nil {
-		encoded, _ = pluginabi.NewErrorEnvelope("model_combo_router", err.Error())
+		var statusErr interface{ StatusCode() int }
+		if errors.As(err, &statusErr) && statusErr.StatusCode() > 0 {
+			encoded, _ = json.Marshal(pluginabi.Envelope{
+				OK:    false,
+				Error: &pluginabi.Error{Code: "model_combo_router", Message: err.Error(), HTTPStatus: statusErr.StatusCode()},
+			})
+		} else {
+			encoded, _ = pluginabi.NewErrorEnvelope("model_combo_router", err.Error())
+		}
 		code = 1
 	} else {
 		payload, marshalErr := json.Marshal(value)
@@ -108,6 +117,16 @@ func invokeHost(method string, payload []byte) ([]byte, error) {
 		return nil, err
 	}
 	if code != 0 || !envelope.OK {
+		if envelope.Error != nil {
+			msg := strings.TrimSpace(envelope.Error.Message)
+			if msg == "" {
+				msg = "host call failed"
+			}
+			if envelope.Error.HTTPStatus > 0 {
+				return nil, statusError{status: envelope.Error.HTTPStatus, message: msg}
+			}
+			return nil, errors.New(msg)
+		}
 		return nil, errors.New("host call failed")
 	}
 	return envelope.Result, nil
